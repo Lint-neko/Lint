@@ -11,6 +11,8 @@ export const POLICY = {
   maxFeeShare: 0.25,
   /** Lint's cut. Lower for ETH and stablecoins, which it can resell with little risk. */
   cut: { lowRisk: 0.05, other: 0.1 },
+  /** A single transfer worth more than this is held for return instead of credited. */
+  maxDepositUsd: 50,
 } as const;
 
 const LOW_RISK_SYMBOLS = new Set(["ETH", "WETH", "USDC", "USDC.E", "USDBC", "USDT", "USDT0", "DAI", "USDS", "PYUSD", "GHO"]);

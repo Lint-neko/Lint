@@ -170,6 +170,87 @@ body {
   color: var(--stuck);
 }
 
+.feed {
+  margin: 0 0 16px;
+}
+
+.feed-button {
+  width: 100%;
+  padding: 14px 20px;
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accept);
+  color: #fff;
+  cursor: pointer;
+}
+
+.feed-button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+.feed-log {
+  margin: 0 0 16px;
+  padding: 12px 14px;
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+}
+
+.feed-log ul {
+  margin: 0;
+  padding-left: 18px;
+}
+
+.balance {
+  margin: 0 0 6px;
+  font-size: 1.1rem;
+}
+
+.manual {
+  margin-top: 16px;
+}
+
+.manual summary {
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.claim-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.claim-form select,
+.claim-form input,
+.claim-form button {
+  padding: 10px 12px;
+  font: inherit;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--card);
+  color: var(--fg);
+}
+
+.claim-form input {
+  flex: 1;
+  min-width: 200px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+.claim-form .error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  word-break: break-all;
+}
+
 .in-use {
   margin-top: 16px;
 }

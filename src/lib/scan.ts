@@ -12,6 +12,7 @@ import {
 } from "viem";
 import { normalize } from "viem/ens";
 import { CHAINS, getClient, type ChainInfo, type ChainKey } from "./chains";
+import { depositAddress } from "./config";
 import { MODELS, POLICY, PRICES_AS_OF, PROMPT_SHAPE, activeModel, cutFor, usdPerPrompt, type ModelId } from "./policy";
 import { ETH_PRICE_KEY, getPrices, type Price } from "./prices";
 import { getListedTokens, type ListedToken } from "./tokenlist";
@@ -46,8 +47,15 @@ export interface ScanItem {
   token: Address | null;
   logoURI: string | null;
   amount: string;
+  /** Balance in base units. */
+  raw: string;
+  decimals: number;
   usd: number | null;
   sendCostUsd: number | null;
+  /** Estimated fee in wei to send this item to Lint. */
+  feeWei: string | null;
+  /** For accepted items: exactly how much to send, in base units. ETH keeps a reserve for fees. */
+  sendRaw: string | null;
   /** True when the fee is an estimate (always, until the deposit address is configured). */
   costEstimated: boolean;
   verdict: Verdict;
@@ -61,11 +69,15 @@ export interface ChainStatus {
   name: string;
   ok: boolean;
   error?: string;
+  /** Listed tokens whose balance could not be read, even after a retry. */
+  unreadTokens?: number;
 }
 
 export interface ScanResult {
   address: Address;
   ensName: string | null;
+  /** Where leftovers are sent. Null until Lint's wallet is configured. */
+  depositAddress: Address | null;
   scannedAt: string;
   chains: ChainStatus[];
   items: ScanItem[];
@@ -106,14 +118,35 @@ interface ChainRead {
   nativeWei: bigint;
   gasPrice: bigint;
   holdings: Holding[];
+  unreadTokens: number;
+}
+
+/**
+ * Reads balanceOf for many tokens. When a batch times out, viem marks every call in it as
+ * failed, which would look like empty balances, so failed reads are retried once in small batches.
+ */
+async function readTokenBalances(client: PublicClient, tokens: ListedToken[], owner: Address): Promise<(bigint | null)[]> {
+  const read = (list: ListedToken[], batchSize: number) =>
+    client.multicall({
+      contracts: list.map((t) => ({ address: t.address, abi: erc20Abi, functionName: "balanceOf" as const, args: [owner] as const })),
+      allowFailure: true,
+      batchSize,
+      multicallAddress: MULTICALL3,
+    });
+
+  const first = await read(tokens, 16_000);
+  const out = first.map((r) => (r.status === "success" && typeof r.result === "bigint" ? r.result : null));
+  const failed = out.flatMap((v, i) => (v === null ? [i] : []));
+  if (failed.length === 0) return out;
+
+  const retry = await read(failed.map((i) => tokens[i]), 2_000);
+  retry.forEach((r, j) => {
+    if (r.status === "success" && typeof r.result === "bigint") out[failed[j]] = r.result;
+  });
+  return out;
 }
 
 export class InputError extends Error {}
-
-export function depositAddress(): Address | null {
-  const value = process.env.LINT_DEPOSIT_ADDRESS;
-  return value && isAddress(value) ? getAddress(value) : null;
-}
 
 export async function resolveInput(input: string): Promise<{ address: Address; ensName: string | null }> {
   const trimmed = input.trim();
@@ -122,6 +155,9 @@ export async function resolveInput(input: string): Promise<{ address: Address; e
     const address = getAddress(trimmed);
     const ensName = await mainnet.getEnsName({ address }).catch(() => null);
     return { address, ensName };
+  }
+  if (/^0x[0-9a-f]{40}$/i.test(trimmed)) {
+    throw new InputError("That address's capitalisation doesn't match its checksum. Check it for a typo, or paste it in all lowercase.");
   }
   if (/^[^\s]+\.[a-z]+$/i.test(trimmed)) {
     let name: string;
@@ -143,25 +179,15 @@ async function readChain(info: ChainInfo, address: Address): Promise<ChainRead> 
   const [nativeWei, gasPrice, balances] = await Promise.all([
     client.getBalance({ address }),
     client.getGasPrice(),
-    client.multicall({
-      contracts: tokens.map((t) => ({
-        address: t.address,
-        abi: erc20Abi,
-        functionName: "balanceOf" as const,
-        args: [address] as const,
-      })),
-      allowFailure: true,
-      batchSize: 16_000,
-      multicallAddress: MULTICALL3,
-    }),
+    readTokenBalances(client, tokens, address),
   ]);
 
   const holdings: Holding[] = [];
   if (nativeWei > 0n) {
     holdings.push({ info, kind: "native", token: null, symbol: "ETH", name: "Ether", decimals: 18, raw: nativeWei, priceKey: ETH_PRICE_KEY });
   }
-  balances.forEach((result, i) => {
-    if (result.status !== "success" || typeof result.result !== "bigint" || result.result === 0n) return;
+  balances.forEach((raw, i) => {
+    if (raw === null || raw === 0n) return;
     const token = tokens[i];
     holdings.push({
       info,
@@ -170,11 +196,12 @@ async function readChain(info: ChainInfo, address: Address): Promise<ChainRead> 
       symbol: token.symbol,
       name: token.name,
       decimals: token.decimals,
-      raw: result.result,
+      raw,
       priceKey: `${info.llamaPrefix}:${token.address.toLowerCase()}`,
     });
   });
-  return { info, client, nativeWei, gasPrice, holdings };
+  const unreadTokens = balances.filter((b) => b === null).length;
+  return { info, client, nativeWei, gasPrice, holdings, unreadTokens };
 }
 
 /** What it costs, in wei, to send this holding to Lint, and whether a test transfer reverts. */
@@ -238,7 +265,7 @@ export async function scanWallet(input: string): Promise<ScanResult> {
     const info = CHAINS[i];
     if (s.status === "fulfilled") {
       reads.push(s.value);
-      chains.push({ key: info.key, name: info.name, ok: true });
+      chains.push({ key: info.key, name: info.name, ok: true, unreadTokens: s.value.unreadTokens });
     } else {
       const message = s.reason instanceof BaseError ? s.reason.shortMessage : String(s.reason?.message ?? s.reason);
       chains.push({ key: info.key, name: info.name, ok: false, error: message });
@@ -253,7 +280,7 @@ export async function scanWallet(input: string): Promise<ScanResult> {
   const items: ScanItem[] = [];
   for (const read of reads) {
     const chainItems = await Promise.all(read.holdings.map((h) => judge(read, h, prices.get(h.priceKey.toLowerCase()), ethPrice, address, target, perPrompt)));
-    settleNativeAfterTokens(chainItems, perPrompt);
+    settleNative(chainItems, perPrompt, ethPrice.usd);
     items.push(...chainItems);
   }
 
@@ -267,6 +294,7 @@ export async function scanWallet(input: string): Promise<ScanResult> {
   return {
     address,
     ensName,
+    depositAddress: depositAddress(),
     scannedAt: new Date().toISOString(),
     chains,
     items,
@@ -310,7 +338,11 @@ async function judge(
     token: holding.token?.address ?? null,
     logoURI: holding.token?.logoURI ?? null,
     amount: formatAmount(holding.raw, holding.decimals),
+    raw: holding.raw.toString(),
+    decimals: holding.decimals,
     sendCostUsd: null,
+    feeWei: null,
+    sendRaw: null,
     costEstimated: true,
     creditUsd: 0,
     prompts: 0,
@@ -329,7 +361,7 @@ async function judge(
 
   const cost = await sendCost(read, from, holding, target);
   const sendCostUsd = Number(formatEther(cost.wei)) * ethPrice.usd;
-  const withCost = { ...base, usd, sendCostUsd };
+  const withCost = { ...base, usd, sendCostUsd, feeWei: cost.wei.toString() };
 
   if (cost.reverts) {
     return { ...withCost, verdict: "stuck", reason: "A test transfer of this token fails, so it can't be moved." };
@@ -350,40 +382,48 @@ async function judge(
   }
 
   const cut = cutFor(holding.symbol);
-  const net = holding.kind === "native" ? usd - sendCostUsd : usd;
-  const creditUsd = net * (1 - cut);
+  const creditUsd = usd * (1 - cut);
   const prompts = Math.floor(creditUsd / perPrompt);
   return {
     ...withCost,
     verdict: "accept",
+    sendRaw: holding.kind === "token" ? holding.raw.toString() : null, // ETH is settled per chain below
     creditUsd,
     prompts,
     reason: `Lint takes it: ${formatUsd(creditUsd)} after its ${Math.round(cut * 100)}% cut, about ${prompts.toLocaleString("en-US")} prompts.`,
   };
 }
 
-/**
- * Tokens on a chain are sent before the ETH, so the ETH must also cover their fees.
- * Re-judge the chain's ETH with those fees taken out.
- */
-function settleNativeAfterTokens(chainItems: ScanItem[], perPrompt: number) {
-  const native = chainItems.find((i) => i.kind === "native" && i.verdict === "accept");
-  if (!native || native.usd === null || native.sendCostUsd === null) return;
-  const tokenFees = chainItems
-    .filter((i) => i.kind === "token" && i.verdict === "accept")
-    .reduce((sum, i) => sum + (i.sendCostUsd ?? 0), 0);
-  if (tokenFees === 0) return;
+/** Gas prices can move between the scan and the send, so ETH keeps twice the estimated fees. */
+const FEE_RESERVE_MULTIPLIER = 2n;
 
-  const net = native.usd - native.sendCostUsd - tokenFees;
-  if (net < POLICY.minItemUsd) {
-    native.verdict = "crumb";
-    native.creditUsd = 0;
-    native.prompts = 0;
-    native.reason = `After paying ${formatUsd(tokenFees)} to move your tokens, the ETH left is too small to credit.`;
+/**
+ * ETH on a chain is sent last and must also pay for that chain's token transfers. Decide how
+ * much ETH to send after keeping a reserve for every fee, and credit only that.
+ */
+function settleNative(chainItems: ScanItem[], perPrompt: number, ethUsd: number) {
+  const native = chainItems.find((i) => i.kind === "native" && i.verdict === "accept");
+  if (!native || native.feeWei === null) return;
+  const tokenFeesWei = chainItems
+    .filter((i) => i.kind === "token" && i.verdict === "accept")
+    .reduce((sum, i) => sum + BigInt(i.feeWei ?? "0"), 0n);
+  const reserveWei = (BigInt(native.feeWei) + tokenFeesWei) * FEE_RESERVE_MULTIPLIER;
+  const sendWei = BigInt(native.raw) - reserveWei;
+  const reserveUsd = Number(formatEther(reserveWei)) * ethUsd;
+  const sendUsd = sendWei > 0n ? Number(formatEther(sendWei)) * ethUsd : 0;
+
+  if (sendUsd < POLICY.minItemUsd) {
+    Object.assign(native, {
+      verdict: "crumb" as const,
+      creditUsd: 0,
+      prompts: 0,
+      reason: `After keeping ${formatUsd(reserveUsd)} for fees, the ETH left is too small to credit.`,
+    });
     return;
   }
   const cut = cutFor("ETH");
-  native.creditUsd = net * (1 - cut);
+  native.sendRaw = sendWei.toString();
+  native.creditUsd = sendUsd * (1 - cut);
   native.prompts = Math.floor(native.creditUsd / perPrompt);
-  native.reason = `Lint takes what's left after ${formatUsd(tokenFees)} in token fees: ${formatUsd(native.creditUsd)} after its ${Math.round(cut * 100)}% cut, about ${native.prompts.toLocaleString("en-US")} prompts.`;
+  native.reason = `Lint takes it, keeping ${formatUsd(reserveUsd)} behind for fees: ${formatUsd(native.creditUsd)} after its ${Math.round(cut * 100)}% cut, about ${native.prompts.toLocaleString("en-US")} prompts.`;
 }
