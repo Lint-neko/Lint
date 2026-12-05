@@ -13,7 +13,7 @@ export const USDC: Record<ChainKey, Address> = {
 };
 export const USDC_DECIMALS = 6;
 
-const CHAIN_ID: Record<ChainKey, number> = { ethereum: 1, base: 8453, arbitrum: 42161, optimism: 10, unichain: 130 };
+export const CHAIN_ID: Record<ChainKey, number> = { ethereum: 1, base: 8453, arbitrum: 42161, optimism: 10, unichain: 130 };
 
 export type SaleQuote =
   /** Uniswap will buy it: what it pays in USDC, what the swap costs, and how far it moves the price. */

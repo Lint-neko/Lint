@@ -31,6 +31,17 @@ const DEFAULT_RPC: Record<ChainKey, string> = {
   unichain: "https://mainnet.unichain.org",
 };
 
+/** The RPC used to send Lint's own transactions: the configured one, else the public node. Never a fallback chain. */
+export function sendingRpcUrl(key: ChainKey): string {
+  return process.env[`RPC_${key.toUpperCase()}`] || DEFAULT_RPC[key];
+}
+
+export function chainInfo(key: ChainKey): ChainInfo {
+  const info = CHAINS.find((c) => c.key === key);
+  if (!info) throw new Error(`Unknown chain ${key}`);
+  return info;
+}
+
 const clients = new Map<ChainKey, PublicClient>();
 
 export function getClient(key: ChainKey): PublicClient {
