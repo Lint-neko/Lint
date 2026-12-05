@@ -63,6 +63,8 @@ export interface ScanItem {
   feeWei: string | null;
   /** For accepted items: exactly how much to send, in base units. ETH keeps a reserve for fees. */
   sendRaw: string | null;
+  /** A crumb too small to credit but cheap enough to move into the offering box for students. */
+  offerable: boolean;
   /** True when the fee is an estimate (always, until the deposit address is configured). */
   costEstimated: boolean;
   verdict: Verdict;
@@ -93,6 +95,9 @@ export interface ScanResult {
     accepted: number;
     creditUsd: number;
     prompts: number;
+    /** Crumbs that can go in the offering box, and what they are worth together. */
+    offerable: number;
+    offerableUsd: number;
     byVerdict: Record<Verdict, number>;
   };
   assumptions: {
@@ -320,6 +325,7 @@ export async function scanWallet(input: string): Promise<ScanResult> {
   for (const item of items) byVerdict[item.verdict]++;
   const accepted = items.filter((i) => i.verdict === "accept");
   const creditUsd = accepted.reduce((sum, i) => sum + i.creditUsd, 0);
+  const offerable = items.filter((i) => i.offerable);
 
   return {
     address,
@@ -333,6 +339,8 @@ export async function scanWallet(input: string): Promise<ScanResult> {
       accepted: accepted.length,
       creditUsd,
       prompts: Math.floor(creditUsd / perPrompt),
+      offerable: offerable.length,
+      offerableUsd: offerable.reduce((sum, i) => sum + (i.usd ?? 0), 0),
       byVerdict,
     },
     assumptions: {
@@ -376,6 +384,7 @@ async function judge(
     saleUsd: null,
     priceImpact: null,
     pricedBy: null,
+    offerable: false,
     costEstimated: true,
     creditUsd: 0,
     prompts: 0,
@@ -389,6 +398,24 @@ async function judge(
     return { ...base, usd, verdict: "in_use", reason: `Worth ${formatUsd(usd)}: that looks like money you use, not a leftover.` };
   }
   if (usd < POLICY.minItemUsd) {
+    // Too small to credit, but if it is cheap to move it can go in the offering box for students.
+    // The fee is estimated from this chain's live gas price, without another request per crumb.
+    if (holding.kind === "token" && usd >= POLICY.minOfferingUsd) {
+      const feeWei = TOKEN_TRANSFER_GAS_FALLBACK * read.gasPrice + (read.l1Fee?.token ?? 0n);
+      const feeUsd = Number(formatEther(feeWei)) * ethPrice.usd;
+      if (feeUsd < POLICY.maxFeeShare * usd && read.nativeWei >= feeWei) {
+        return {
+          ...base,
+          usd,
+          sendCostUsd: feeUsd,
+          feeWei: feeWei.toString(),
+          sendRaw: holding.raw.toString(),
+          offerable: true,
+          verdict: "crumb",
+          reason: `Worth ${formatUsd(usd)}: too small to credit, but cheap to move, so it can go in the offering box for students.`,
+        };
+      }
+    }
     return { ...base, usd, verdict: "crumb", reason: `Worth ${formatUsd(usd)}: a crumb, too small to credit.` };
   }
 
@@ -474,8 +501,9 @@ const FEE_RESERVE_MULTIPLIER = 2n;
 function settleNative(chainItems: ScanItem[], perPrompt: number, ethUsd: number) {
   const native = chainItems.find((i) => i.kind === "native" && i.verdict === "accept");
   if (!native || native.feeWei === null) return;
+  // The ETH also keeps enough for this chain's offerable crumbs, so the offering box still works after feeding.
   const tokenFeesWei = chainItems
-    .filter((i) => i.kind === "token" && i.verdict === "accept")
+    .filter((i) => i.kind === "token" && (i.verdict === "accept" || i.offerable))
     .reduce((sum, i) => sum + BigInt(i.feeWei ?? "0"), 0n);
   const reserveWei = (BigInt(native.feeWei) + tokenFeesWei) * FEE_RESERVE_MULTIPLIER;
   const sendWei = BigInt(native.raw) - reserveWei;
