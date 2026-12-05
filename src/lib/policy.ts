@@ -5,6 +5,8 @@
 export const POLICY = {
   /** Below this a balance is a crumb: too small to credit. */
   minItemUsd: 0.05,
+  /** A crumb worth at least this, and cheap to move, can go in the offering box for students. */
+  minOfferingUsd: 0.005,
   /** At or above this a balance looks like money in use, not a leftover. */
   maxLeftoverUsd: 25,
   /** If moving a balance costs more than this share of its value, Lint advises against it. */

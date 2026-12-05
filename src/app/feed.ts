@@ -13,7 +13,7 @@ import {
 } from "viem";
 import { arbitrum, base, mainnet, optimism, unichain } from "viem/chains";
 import type { ChainKey } from "@/lib/chains";
-import { challengeText } from "@/lib/challenge";
+import { challengeText, offeringText } from "@/lib/challenge";
 import type { DepositRow } from "@/lib/ledger";
 import type { ScanItem } from "@/lib/scan";
 
@@ -34,8 +34,9 @@ export interface AccountView {
 }
 
 export type FeedEvent =
-  | { type: "chain"; chain: ChainKey; status: "switching" | "confirm" | "confirming" }
+  | { type: "chain"; chain: ChainKey; status: "switching" | "confirm" | "confirming" | "sign" }
   | { type: "credited"; chain: ChainKey; txHash: Hex; deposits: DepositRow[]; account: AccountView }
+  | { type: "fortune"; chain: ChainKey; fortune: string | null; valueUsd: number; poolUsd: number }
   | { type: "failed"; chain: ChainKey; message: string };
 
 export function hasInjectedWallet(): boolean {
@@ -94,18 +95,59 @@ export async function connectWallet(): Promise<Address> {
  * Sends every accepted item to Lint, one batch per chain, and claims each transaction as it lands.
  * Wallets that support batched calls (EIP-5792) confirm once per chain; others confirm each transfer.
  */
-export async function feedLeftovers(
+export function feedLeftovers(
   account: Address,
   items: ScanItem[],
   depositAddress: Address,
   onEvent: (event: FeedEvent) => void,
+): Promise<void> {
+  const accepted = items.filter((i) => i.verdict === "accept" && i.sendRaw);
+  return sendToLint(account, accepted, depositAddress, onEvent, async (chain, txHash) => {
+    const { deposits, account: view } = await claim(chain, txHash);
+    onEvent({ type: "credited", chain, txHash, deposits, account: view });
+  });
+}
+
+/**
+ * Drops offerable crumbs in the offering box: send them to Lint, sign that they are a gift, and the
+ * agent answers with a fortune. The crumbs' value goes to the student pool, not to the giver.
+ */
+export function offerCrumbs(
+  account: Address,
+  items: ScanItem[],
+  depositAddress: Address,
+  onEvent: (event: FeedEvent) => void,
+): Promise<void> {
+  const crumbs = items.filter((i) => i.offerable && i.sendRaw);
+  const wallet = createWalletClient({ account, transport: custom(window.ethereum!) });
+  return sendToLint(account, crumbs, depositAddress, onEvent, async (chain, txHash) => {
+    onEvent({ type: "chain", chain, status: "sign" });
+    const signature = await wallet.signMessage({ account, message: offeringText(chain, txHash) });
+    const res = await fetch("/api/offerings", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ chain, txHash, signature }),
+    });
+    const body = await res.json();
+    if (!res.ok) throw new Error(body.error ?? "Lint could not take that offering.");
+    onEvent({ type: "fortune", chain, fortune: body.fortune, valueUsd: body.valueUsd, poolUsd: body.pool.balanceUsd });
+  });
+}
+
+/** Sends items to Lint, one batch per chain, then hands each landed transaction to `settle`. */
+async function sendToLint(
+  account: Address,
+  items: ScanItem[],
+  depositAddress: Address,
+  onEvent: (event: FeedEvent) => void,
+  settle: (chain: ChainKey, txHash: Hex) => Promise<void>,
 ): Promise<void> {
   if (!window.ethereum) throw new Error("No browser wallet found.");
   const wallet = createWalletClient({ account, transport: custom(window.ethereum) });
 
   const byChain = new Map<ChainKey, ScanItem[]>();
   for (const item of items) {
-    if (item.verdict !== "accept" || !item.sendRaw) continue;
+    if (!item.sendRaw) continue;
     byChain.set(item.chain, [...(byChain.get(item.chain) ?? []), item]);
   }
 
@@ -138,10 +180,7 @@ export async function feedLeftovers(
       if (status.status !== "success") throw new Error("The transfer did not go through.");
 
       const hashes = [...new Set((status.receipts ?? []).map((r) => r.transactionHash))];
-      for (const txHash of hashes) {
-        const { deposits, account: view } = await claim(chainKey, txHash);
-        onEvent({ type: "credited", chain: chainKey, txHash, deposits, account: view });
-      }
+      for (const txHash of hashes) await settle(chainKey, txHash);
     } catch (err) {
       onEvent({ type: "failed", chain: chainKey, message: describe(err) });
     }
