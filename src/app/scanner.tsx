@@ -10,6 +10,7 @@ import { claim, connectWallet, feedLeftovers, hasInjectedWallet, requestKey, typ
 const VERDICT_LABEL: Record<Verdict, string> = {
   accept: "Takes it",
   stuck: "Stuck",
+  no_buyer: "No buyer",
   fees_eat_it: "Not worth moving",
   crumb: "Crumb",
   no_price: "No price",

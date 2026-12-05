@@ -14,6 +14,7 @@ import { recordDeposit, type DepositRow, type NewDeposit } from "./ledger";
 import { POLICY, cutFor } from "./policy";
 import { ETH_PRICE_KEY, getPrices } from "./prices";
 import { getListedTokens } from "./tokenlist";
+import { quoteSale } from "./uniswap";
 
 const TRANSFER_TOPIC = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -84,7 +85,7 @@ export async function claimDeposit(chainKey: string, txHash: string): Promise<De
   const priceKey = (i: Incoming) => (i.asset === "native" ? ETH_PRICE_KEY : `${info.llamaPrefix}:${i.asset.toLowerCase()}`);
   const prices = await getPrices(incoming.map(priceKey));
 
-  return incoming.map((i) => {
+  return Promise.all(incoming.map(async (i) => {
     const token = i.asset === "native" ? null : listed.get(i.asset);
     const base: Omit<NewDeposit, "status" | "note" | "price_usd" | "value_usd" | "cut" | "credit_usd"> = {
       chain: info.key,
@@ -102,15 +103,34 @@ export async function claimDeposit(chainKey: string, txHash: string): Promise<De
     if (i.asset !== "native" && !token) {
       return recordDeposit({ ...base, ...unpriced, status: "held", note: "Not on Uniswap's token list, so Lint can't value it. Held for return." });
     }
-    const price = prices.get(priceKey(i).toLowerCase());
-    if (!price) {
-      return recordDeposit({ ...base, ...unpriced, status: "held", note: "No reliable price right now. Held for return." });
+    const amount = Number(formatUnits(i.raw, base.decimals));
+    let unitPrice: number;
+    let value: number;
+    let note: string | null = null;
+
+    // Tokens are worth what Uniswap will pay for them, since that is where Lint sells them.
+    const quote = i.asset === "native" ? null : await quoteSale(info.key, i.asset, i.raw, lint);
+    if (quote?.kind === "no_route") {
+      return recordDeposit({ ...base, ...unpriced, status: "held", note: "Uniswap has no route to sell it. Held for return." });
     }
-    const value = Number(formatUnits(i.raw, base.decimals)) * price.usd;
+    if (quote?.kind === "quote") {
+      value = Math.max(quote.outUsd - quote.gasFeeUsd, 0);
+      unitPrice = amount > 0 ? quote.outUsd / amount : 0;
+      note = "Priced by a Uniswap quote.";
+    } else {
+      const price = prices.get(priceKey(i).toLowerCase());
+      if (!price) {
+        return recordDeposit({ ...base, ...unpriced, status: "held", note: "No reliable price right now. Held for return." });
+      }
+      unitPrice = price.usd;
+      value = amount * price.usd;
+      if (quote) note = "Uniswap quote unavailable, priced at the market reference.";
+    }
+
     if (value > POLICY.maxDepositUsd) {
       return recordDeposit({
         ...base,
-        price_usd: price.usd,
+        price_usd: unitPrice,
         value_usd: value,
         cut: null,
         credit_usd: 0,
@@ -121,12 +141,12 @@ export async function claimDeposit(chainKey: string, txHash: string): Promise<De
     const cut = cutFor(base.symbol);
     return recordDeposit({
       ...base,
-      price_usd: price.usd,
+      price_usd: unitPrice,
       value_usd: value,
       cut,
       credit_usd: value * (1 - cut),
       status: "credited",
-      note: null,
+      note,
     });
-  });
+  }));
 }
