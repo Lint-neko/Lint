@@ -5,7 +5,7 @@ import { formatUnits } from "viem";
 import type { ChainKey } from "@/lib/chains";
 import type { DepositRow } from "@/lib/ledger";
 import type { ScanItem, ScanResult, Verdict } from "@/lib/scan";
-import { claim, connectWallet, feedLeftovers, hasInjectedWallet, type AccountView, type FeedEvent } from "./feed";
+import { claim, connectWallet, feedLeftovers, hasInjectedWallet, requestKey, type AccountView, type FeedEvent } from "./feed";
 
 const VERDICT_LABEL: Record<Verdict, string> = {
   accept: "Takes it",
@@ -68,6 +68,59 @@ function Row({ item }: { item: ScanItem }) {
         <span className="reason">{item.reason}</span>
       </div>
     </li>
+  );
+}
+
+function KeyPanel({ walletAvailable }: { walletAvailable: boolean }) {
+  const [issued, setIssued] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [origin, setOrigin] = useState("");
+
+  useEffect(() => setOrigin(window.location.origin), []);
+
+  async function onGetKey() {
+    setBusy(true);
+    setError(null);
+    try {
+      const account = await connectWallet();
+      const { key } = await requestKey(account);
+      setIssued(key);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not get a key.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!walletAvailable) return null;
+  return (
+    <div className="key-panel">
+      {!issued ? (
+        <>
+          <button onClick={onGetKey} disabled={busy}>
+            {busy ? "Waiting for your signature…" : "Get your API key"}
+          </button>
+          <p className="muted">You sign a message to prove the wallet is yours. Nothing is sent and it costs nothing.</p>
+        </>
+      ) : (
+        <>
+          <p>
+            Your key. Copy it now: Lint only keeps a hash and cannot show it again.
+          </p>
+          <code className="key">{issued}</code>
+          <p className="muted">
+            It works in any tool that lets you set an OpenAI-compatible base URL: use <code>{origin}/v1</code>. Or try:
+          </p>
+          <pre>{`curl ${origin}/v1/chat/completions \\
+  -H "Authorization: Bearer ${issued}" \\
+  -H "content-type: application/json" \\
+  -d '{"model":"openai/gpt-oss-120b","max_completion_tokens":1024,
+       "messages":[{"role":"user","content":"Hello"}]}'`}</pre>
+        </>
+      )}
+      {error && <p className="error">{error}</p>}
+    </div>
   );
 }
 
@@ -234,6 +287,7 @@ export function Scanner() {
                   <li key={i}>{line}</li>
                 ))}
               </ul>
+              {account && account.balanceUsd > 0 && <KeyPanel walletAvailable={walletAvailable} />}
             </div>
           )}
 

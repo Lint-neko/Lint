@@ -30,6 +30,7 @@ CREATE TABLE IF NOT EXISTS api_keys (
   address     TEXT NOT NULL,               -- lowercase
   key_hash    TEXT NOT NULL UNIQUE,        -- sha256 of the key; the key itself is never stored
   key_hint    TEXT NOT NULL,               -- last 4 characters, for display
+  challenge_hash TEXT UNIQUE,              -- the signed challenge, so a signature works once
   created_at  TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
   revoked_at  TEXT
 );
