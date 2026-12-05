@@ -7,6 +7,7 @@ import type { DepositRow } from "@/lib/ledger";
 import type { ScanItem, ScanResult, Verdict } from "@/lib/scan";
 import { claim, connectWallet, feedLeftovers, hasInjectedWallet, type AccountView, type FeedEvent } from "./feed";
 import { count, usd } from "./format";
+import { CapsulePanel } from "./capsule";
 import { TicketTray } from "./ticket";
 
 const STAMP: Record<Verdict, string> = {
@@ -362,6 +363,12 @@ export function Machine() {
               })}
             </ul>
           </div>
+
+          <CapsulePanel
+            address={result?.address ?? null}
+            refreshKey={account ? account.creditUsd : 0}
+            onAccount={setAccount}
+          />
 
           <TicketTray walletAvailable={walletAvailable} balanceUsd={account?.balanceUsd ?? 0} />
         </aside>

@@ -52,6 +52,8 @@ export function TicketTray({ walletAvailable, balanceUsd }: { walletAvailable: b
           </button>
           <p className="muted small">You sign a message to prove the wallet is yours. It costs nothing.</p>
         </>
+      ) : balanceUsd > 0 ? (
+        <p className="muted small">Open this page in a browser with a wallet to sign for your ticket.</p>
       ) : (
         <p className="muted small">Your ticket prints here once Lint has credited your leftovers.</p>
       )}
