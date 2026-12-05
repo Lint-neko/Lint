@@ -30,11 +30,20 @@ interface Incoming {
   raw: bigint;
 }
 
+export interface ClaimOptions {
+  /** Credit someone other than the sender (the student pool, for an offering). */
+  beneficiary?: string;
+  /** Override Lint's cut (offerings are taken at no cut). */
+  cut?: number;
+  /** Only accept transfers from this address; anything else in the transaction is an error. */
+  onlyFrom?: string;
+}
+
 /**
  * Credits everything a transaction sent to Lint's address: a plain ETH send and any ERC-20
  * transfers. Safe to call repeatedly; each transfer is recorded once.
  */
-export async function claimDeposit(chainKey: string, txHash: string): Promise<DepositRow[]> {
+export async function claimDeposit(chainKey: string, txHash: string, options: ClaimOptions = {}): Promise<DepositRow[]> {
   const info = CHAINS.find((c) => c.key === chainKey);
   if (!info) throw new DepositError(`Unknown chain "${chainKey}".`);
   if (!isHash(txHash)) throw new DepositError("That is not a transaction hash.");
@@ -80,6 +89,9 @@ export async function claimDeposit(chainKey: string, txHash: string): Promise<De
   if (incoming.length === 0) {
     throw new DepositError("Nothing in that transaction was sent to Lint's address.");
   }
+  if (options.onlyFrom && incoming.some((i) => getAddress(i.from) !== getAddress(options.onlyFrom!))) {
+    throw new DepositError("Some of those transfers came from a different address than the one that signed.");
+  }
 
   const listed = new Map((await getListedTokens(info.chain.id)).map((t) => [getAddress(t.address), t]));
   const priceKey = (i: Incoming) => (i.asset === "native" ? ETH_PRICE_KEY : `${info.llamaPrefix}:${i.asset.toLowerCase()}`);
@@ -97,6 +109,7 @@ export async function claimDeposit(chainKey: string, txHash: string): Promise<De
       decimals: i.asset === "native" ? 18 : (token?.decimals ?? 18),
       amount_raw: i.raw.toString(),
       block_number: Number(receipt.blockNumber),
+      beneficiary: options.beneficiary ?? i.from,
     };
     const unpriced = { price_usd: null, value_usd: null, cut: null, credit_usd: 0 };
 
@@ -138,7 +151,7 @@ export async function claimDeposit(chainKey: string, txHash: string): Promise<De
         note: `Worth more than the $${POLICY.maxDepositUsd} Lint buys in one transfer. Held for return.`,
       });
     }
-    const cut = cutFor(base.symbol);
+    const cut = options.cut ?? cutFor(base.symbol);
     return recordDeposit({
       ...base,
       price_usd: unitPrice,

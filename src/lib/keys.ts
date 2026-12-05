@@ -55,6 +55,17 @@ export async function issueKey(rawAddress: string, issuedAt: string, signature: 
   return { key, hint };
 }
 
+/**
+ * Issues a key for an account that has no wallet to sign with, such as the student pool. Only the
+ * operator can call this (see the pool key route).
+ */
+export function issueOperatorKey(account: string): { key: string; hint: string } {
+  const key = KEY_PREFIX + randomBytes(24).toString("base64url");
+  const hint = key.slice(-4);
+  getDb().prepare("INSERT INTO api_keys (address, key_hash, key_hint) VALUES (?, ?, ?)").run(account.toLowerCase(), sha256(key), hint);
+  return { key, hint };
+}
+
 /** Finds the account behind a key, or null if the key is unknown or revoked. */
 export function lookupKey(key: string): { id: number; address: string } | null {
   if (!key.startsWith(KEY_PREFIX)) return null;

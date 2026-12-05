@@ -1,4 +1,5 @@
-import { getDb } from "./db";
+import { STUDENT_POOL, getDb } from "./db";
+import { balanceOf } from "./ledger";
 
 /**
  * Lint's public books. What the agent earns is its cut: the gap between what leftovers were worth
@@ -8,9 +9,16 @@ export function books() {
   const db = getDb();
   const one = <T>(sql: string) => db.prepare(sql).get() as T;
 
+  // Lint's own purchases; offerings to the student pool are counted separately below.
   const deposits = one<{ n: number; value: number; credited: number }>(
-    "SELECT COUNT(*) AS n, COALESCE(SUM(value_usd), 0) AS value, COALESCE(SUM(credit_usd), 0) AS credited FROM deposits WHERE status = 'credited'",
+    `SELECT COUNT(*) AS n, COALESCE(SUM(value_usd), 0) AS value, COALESCE(SUM(credit_usd), 0) AS credited
+     FROM deposits WHERE status = 'credited' AND beneficiary != '${STUDENT_POOL}'`,
   );
+  const offerings = one<{ n: number; givers: number; value: number }>(
+    "SELECT COUNT(*) AS n, COUNT(DISTINCT address) AS givers, COALESCE(SUM(value_usd), 0) AS value FROM offerings",
+  );
+  const pool = balanceOf(STUDENT_POOL);
+  const recentFortunes = db.prepare("SELECT fortune, created_at FROM offerings WHERE fortune IS NOT NULL ORDER BY id DESC LIMIT 3").all();
   const held = one<{ n: number; value: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(value_usd), 0) AS value FROM deposits WHERE status = 'held'");
   const usage = one<{ n: number; cost: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(cost_usd), 0) AS cost FROM usage");
   const sales = one<{ n: number; usdc: number; gas: number }>(
@@ -42,6 +50,14 @@ export function books() {
       cranksTurned: cranks.n,
       netUsd: earned - spent,
     },
+    studentPool: {
+      offerings: offerings.n,
+      givers: offerings.givers,
+      givenUsd: offerings.value,
+      spentUsd: pool.spentUsd,
+      balanceUsd: pool.balanceUsd,
+    },
+    recentFortunes,
     recentSales,
     recentRuns,
   };
