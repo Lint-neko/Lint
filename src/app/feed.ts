@@ -13,6 +13,7 @@ import {
 } from "viem";
 import { arbitrum, base, mainnet, optimism, unichain } from "viem/chains";
 import type { ChainKey } from "@/lib/chains";
+import { challengeText } from "@/lib/challenge";
 import type { DepositRow } from "@/lib/ledger";
 import type { ScanItem } from "@/lib/scan";
 
@@ -57,6 +58,27 @@ export async function claim(chain: ChainKey, txHash: string): Promise<{ deposits
   });
   const body = await res.json();
   if (!res.ok) throw new Error(body.error ?? "Lint could not check that deposit.");
+  return body;
+}
+
+/** Proves wallet ownership with a signature and gets an API key. The key is shown once. */
+export async function requestKey(account: Address): Promise<{ key: string; hint: string }> {
+  if (!window.ethereum) throw new Error("No browser wallet found.");
+  const wallet = createWalletClient({ account, transport: custom(window.ethereum) });
+  const issuedAt = new Date().toISOString();
+  let signature: Hex;
+  try {
+    signature = await wallet.signMessage({ account, message: challengeText(account, issuedAt) });
+  } catch (err) {
+    throw new Error(describe(err));
+  }
+  const res = await fetch("/api/keys", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ address: account, issuedAt, signature }),
+  });
+  const body = await res.json();
+  if (!res.ok) throw new Error(body.error ?? "Lint could not issue a key.");
   return body;
 }
 

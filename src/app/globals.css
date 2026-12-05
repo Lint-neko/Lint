@@ -208,6 +208,38 @@ body {
   font-size: 1.1rem;
 }
 
+.key-panel {
+  margin-top: 12px;
+}
+
+.key-panel button {
+  padding: 10px 16px;
+  font: inherit;
+  font-weight: 600;
+  border: 0;
+  border-radius: 8px;
+  background: var(--fg);
+  color: var(--bg);
+  cursor: pointer;
+}
+
+.key-panel .key {
+  display: block;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+}
+
+.key-panel pre {
+  overflow-x: auto;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--card);
+  border: 1px solid var(--line);
+  font-size: 0.85rem;
+}
+
 .manual {
   margin-top: 16px;
 }
