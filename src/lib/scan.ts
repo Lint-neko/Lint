@@ -126,6 +126,8 @@ interface ChainRead {
   gasPrice: bigint;
   holdings: Holding[];
   unreadTokens: number;
+  /** L1 data fee in wei for an ETH send and a token transfer, on OP-stack chains only. */
+  l1Fee: { native: bigint; token: bigint } | null;
 }
 
 /**
@@ -208,7 +210,8 @@ async function readChain(info: ChainInfo, address: Address): Promise<ChainRead> 
     });
   });
   const unreadTokens = balances.filter((b) => b === null).length;
-  return { info, client, nativeWei, gasPrice, holdings, unreadTokens };
+  const l1Fee = info.opStack && holdings.length > 0 ? await readL1Fees(client) : null;
+  return { info, client, nativeWei, gasPrice, holdings, unreadTokens, l1Fee };
 }
 
 /** What it costs, in wei, to send this holding to Lint, and whether a test transfer reverts. */
@@ -233,16 +236,34 @@ async function sendCost(read: ChainRead, from: Address, holding: Holding, target
   }
 
   let wei = gas * gasPrice;
-  if (info.opStack) {
-    wei += await client.readContract({
-      address: GAS_PRICE_ORACLE,
-      abi: gasPriceOracleAbi,
-      functionName: "getL1FeeUpperBound",
-      args: [holding.kind === "native" ? TX_BYTES.native : TX_BYTES.token],
-    });
-  }
+  if (read.l1Fee) wei += holding.kind === "native" ? read.l1Fee.native : read.l1Fee.token;
   return { wei, reverts };
 }
+
+/** OP-stack L1 data fee for our two transfer sizes. It depends only on size, so read it once per chain. */
+async function readL1Fees(client: PublicClient): Promise<{ native: bigint; token: bigint }> {
+  const read = (bytes: bigint) =>
+    client.readContract({ address: GAS_PRICE_ORACLE, abi: gasPriceOracleAbi, functionName: "getL1FeeUpperBound", args: [bytes] });
+  const [native, token] = await Promise.all([read(TX_BYTES.native), read(TX_BYTES.token)]);
+  return { native, token };
+}
+
+/** Runs `fn` over `items` with at most `limit` in flight, so a big wallet doesn't flood the RPC. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++;
+      out[i] = await fn(items[i]);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+  return out;
+}
+
+/** Fee estimates run this many at a time per chain; free RPC plans cap requests per second. */
+const JUDGE_CONCURRENCY = 4;
 
 export function formatUsd(value: number): string {
   if (value <= 0) return "$0";
@@ -286,7 +307,9 @@ export async function scanWallet(input: string): Promise<ScanResult> {
 
   const items: ScanItem[] = [];
   for (const read of reads) {
-    const chainItems = await Promise.all(read.holdings.map((h) => judge(read, h, prices.get(h.priceKey.toLowerCase()), ethPrice, address, target, perPrompt)));
+    const chainItems = await mapLimit(read.holdings, JUDGE_CONCURRENCY, (h) =>
+      judge(read, h, prices.get(h.priceKey.toLowerCase()), ethPrice, address, target, perPrompt),
+    );
     settleNative(chainItems, perPrompt, ethPrice.usd);
     items.push(...chainItems);
   }

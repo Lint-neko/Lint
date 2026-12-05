@@ -1,4 +1,4 @@
-import { createPublicClient, http, type Chain, type PublicClient } from "viem";
+import { createPublicClient, fallback, http, type Chain, type PublicClient } from "viem";
 import { arbitrum, base, mainnet, optimism, unichain } from "viem/chains";
 
 export type ChainKey = "ethereum" | "base" | "arbitrum" | "optimism" | "unichain";
@@ -38,11 +38,12 @@ export function getClient(key: ChainKey): PublicClient {
   if (existing) return existing;
   const info = CHAINS.find((c) => c.key === key);
   if (!info) throw new Error(`Unknown chain ${key}`);
-  const url = process.env[`RPC_${key.toUpperCase()}`] || DEFAULT_RPC[key];
-  const client = createPublicClient({
-    chain: info.chain,
-    transport: http(url, { timeout: 15_000, retryCount: 2 }),
-  }) as PublicClient;
+  const own = process.env[`RPC_${key.toUpperCase()}`];
+  const publicNode = http(DEFAULT_RPC[key], { timeout: 15_000, retryCount: 4, retryDelay: 400 });
+  // Free RPC plans answer bursts with 429. With a configured RPC, a refused request moves straight
+  // to the public node instead of waiting, so the two share the load; each still backs off and retries.
+  const transport = own ? fallback([http(own, { timeout: 15_000, retryCount: 0 }), publicNode]) : publicNode;
+  const client = createPublicClient({ chain: info.chain, transport }) as PublicClient;
   clients.set(key, client);
   return client;
 }
