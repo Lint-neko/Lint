@@ -13,6 +13,8 @@ export const POLICY = {
   cut: { lowRisk: 0.05, other: 0.1 },
   /** A single transfer worth more than this is held for return instead of credited. */
   maxDepositUsd: 50,
+  /** If selling a token on Uniswap would move its price more than this (percent), Lint won't buy it. */
+  maxPriceImpactPct: 5,
 } as const;
 
 const LOW_RISK_SYMBOLS = new Set(["ETH", "WETH", "USDC", "USDC.E", "USDBC", "USDT", "USDT0", "DAI", "USDS", "PYUSD", "GHO"]);

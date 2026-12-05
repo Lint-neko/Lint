@@ -16,6 +16,7 @@ import { depositAddress } from "./config";
 import { MODELS, POLICY, PRICES_AS_OF, PROMPT_SHAPE, activeModel, cutFor, usdPerPrompt, type ModelId } from "./policy";
 import { ETH_PRICE_KEY, getPrices, type Price } from "./prices";
 import { getListedTokens, type ListedToken } from "./tokenlist";
+import { quoteSale } from "./uniswap";
 
 const MULTICALL3: Address = "0xcA11bde05977b3631167028862bE2a173976CA11";
 /** Used as the transfer target in fee estimates until Lint's own deposit address is configured. */
@@ -36,7 +37,7 @@ const TX_BYTES = { native: 120n, token: 190n };
 const NATIVE_TRANSFER_GAS = 21_000n;
 const TOKEN_TRANSFER_GAS_FALLBACK = 65_000n;
 
-export type Verdict = "accept" | "stuck" | "fees_eat_it" | "crumb" | "no_price" | "in_use";
+export type Verdict = "accept" | "stuck" | "no_buyer" | "fees_eat_it" | "crumb" | "no_price" | "in_use";
 
 export interface ScanItem {
   chain: ChainKey;
@@ -52,6 +53,12 @@ export interface ScanItem {
   decimals: number;
   usd: number | null;
   sendCostUsd: number | null;
+  /** What Uniswap would pay for it in USDC, when quoted. */
+  saleUsd: number | null;
+  /** Uniswap's price impact for selling it, in percent. */
+  priceImpact: number | null;
+  /** Whether the credit comes from a Uniswap quote or the market reference price. */
+  pricedBy: "uniswap" | "reference" | null;
   /** Estimated fee in wei to send this item to Lint. */
   feeWei: string | null;
   /** For accepted items: exactly how much to send, in base units. ETH keeps a reserve for fees. */
@@ -250,7 +257,7 @@ function formatAmount(raw: bigint, decimals: number): string {
   return Number(n.toPrecision(6)).toString();
 }
 
-const VERDICT_ORDER: Verdict[] = ["accept", "stuck", "fees_eat_it", "crumb", "no_price", "in_use"];
+const VERDICT_ORDER: Verdict[] = ["accept", "stuck", "no_buyer", "fees_eat_it", "crumb", "no_price", "in_use"];
 
 export async function scanWallet(input: string): Promise<ScanResult> {
   const { address, ensName } = await resolveInput(input);
@@ -343,6 +350,9 @@ async function judge(
     sendCostUsd: null,
     feeWei: null,
     sendRaw: null,
+    saleUsd: null,
+    priceImpact: null,
+    pricedBy: null,
     costEstimated: true,
     creditUsd: 0,
     prompts: 0,
@@ -382,15 +392,52 @@ async function judge(
   }
 
   const cut = cutFor(holding.symbol);
+  const pct = Math.round(cut * 100);
+
+  if (holding.kind === "token") {
+    // Lint will have to sell this on Uniswap, so Uniswap's quote decides what it is worth.
+    const quote = await quoteSale(info.key, holding.token!.address, holding.raw, target);
+    if (quote.kind === "no_route") {
+      return { ...withCost, verdict: "no_buyer", reason: "Uniswap has no route to sell it, so Lint can't take it." };
+    }
+    if (quote.kind === "quote") {
+      const withQuote = { ...withCost, saleUsd: quote.outUsd, priceImpact: quote.priceImpact, pricedBy: "uniswap" as const };
+      if (quote.priceImpact > POLICY.maxPriceImpactPct) {
+        return {
+          ...withQuote,
+          verdict: "no_buyer",
+          reason: `Selling it on Uniswap would move the price ${quote.priceImpact}%. The market is too thin for Lint.`,
+        };
+      }
+      const saleUsd = quote.outUsd - quote.gasFeeUsd;
+      if (saleUsd < POLICY.minItemUsd) {
+        return { ...withQuote, verdict: "crumb", reason: `After Uniswap's swap fee it sells for ${formatUsd(Math.max(saleUsd, 0))}, a crumb.` };
+      }
+      const creditUsd = saleUsd * (1 - cut);
+      const prompts = Math.floor(creditUsd / perPrompt);
+      return {
+        ...withQuote,
+        verdict: "accept",
+        sendRaw: holding.raw.toString(),
+        creditUsd,
+        prompts,
+        reason: `Uniswap pays ${formatUsd(quote.outUsd)} for it. Lint credits ${formatUsd(creditUsd)} after the swap fee and its ${pct}% cut, about ${prompts.toLocaleString("en-US")} prompts.`,
+      };
+    }
+    // Uniswap could not answer right now: fall back to the reference price and say so.
+  }
+
   const creditUsd = usd * (1 - cut);
   const prompts = Math.floor(creditUsd / perPrompt);
+  const priced = holding.kind === "token" ? " (Uniswap quote unavailable, priced at the market reference)" : "";
   return {
     ...withCost,
+    pricedBy: "reference" as const,
     verdict: "accept",
     sendRaw: holding.kind === "token" ? holding.raw.toString() : null, // ETH is settled per chain below
     creditUsd,
     prompts,
-    reason: `Lint takes it: ${formatUsd(creditUsd)} after its ${Math.round(cut * 100)}% cut, about ${prompts.toLocaleString("en-US")} prompts.`,
+    reason: `Lint takes it: ${formatUsd(creditUsd)} after its ${pct}% cut, about ${prompts.toLocaleString("en-US")} prompts${priced}.`,
   };
 }
 
