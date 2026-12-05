@@ -116,7 +116,12 @@ function KeyPanel({ walletAvailable }: { walletAvailable: boolean }) {
   -H "Authorization: Bearer ${issued}" \\
   -H "content-type: application/json" \\
   -d '{"model":"openai/gpt-oss-120b","max_completion_tokens":1024,
+       "reasoning_effort":"low",
        "messages":[{"role":"user","content":"Hello"}]}'`}</pre>
+          <p className="muted">
+            GPT-OSS models reason before answering, and reasoning is billed as output. Low reasoning effort keeps
+            answers quick and cheap.
+          </p>
         </>
       )}
       {error && <p className="error">{error}</p>}
