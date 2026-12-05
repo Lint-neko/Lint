@@ -75,6 +75,32 @@ CREATE TABLE IF NOT EXISTS sales (
   created_at        TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 
+-- Free capsule cranks: every five credited leftovers earn one, which gives back part of Lint's cut.
+CREATE TABLE IF NOT EXISTS cranks (
+  id          INTEGER PRIMARY KEY,
+  address     TEXT    NOT NULL,            -- lowercase
+  number      INTEGER NOT NULL,            -- 0 for the first crank an address earns, 1 for the next...
+  roll        INTEGER NOT NULL,            -- 0..99, from a cryptographic random source
+  tier        TEXT    NOT NULL,
+  share       REAL    NOT NULL,            -- share of the cut given back
+  cut_usd     REAL    NOT NULL,            -- Lint's cut on the five leftovers behind this crank
+  bonus_usd   REAL    NOT NULL,
+  created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (address, number)
+);
+
+-- Crumbs given to the student pool, and the fortune each giver drew.
+CREATE TABLE IF NOT EXISTS offerings (
+  id          INTEGER PRIMARY KEY,
+  address     TEXT    NOT NULL,            -- the giver, lowercase
+  chain       TEXT    NOT NULL,
+  tx_hash     TEXT    NOT NULL,
+  value_usd   REAL    NOT NULL,
+  fortune     TEXT,
+  created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+  UNIQUE (chain, tx_hash)
+);
+
 CREATE TABLE IF NOT EXISTS agent_costs (
   id          INTEGER PRIMARY KEY,
   run_id      INTEGER,
@@ -84,6 +110,20 @@ CREATE TABLE IF NOT EXISTS agent_costs (
   created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 `;
+
+/** The account that receives offerings: AI for students, paid for by crumbs. */
+export const STUDENT_POOL = "pool:students";
+
+/** Changes to tables that already exist in a ledger file. Each step checks before it runs. */
+function migrate(db: DatabaseSync) {
+  const columns = db.prepare("PRAGMA table_info(deposits)").all() as { name: string }[];
+  if (!columns.some((c) => c.name === "beneficiary")) {
+    // Who a deposit is credited to: normally the sender, or the student pool for an offering.
+    db.exec("ALTER TABLE deposits ADD COLUMN beneficiary TEXT");
+    db.exec("UPDATE deposits SET beneficiary = from_address WHERE beneficiary IS NULL");
+  }
+  db.exec("CREATE INDEX IF NOT EXISTS deposits_beneficiary ON deposits (beneficiary)");
+}
 
 const globalForDb = globalThis as unknown as { lintDb?: DatabaseSync };
 
@@ -95,6 +135,7 @@ export function getDb(): DatabaseSync {
   const db = new DatabaseSync(file);
   db.exec("PRAGMA journal_mode = WAL; PRAGMA busy_timeout = 5000;");
   db.exec(SCHEMA);
+  migrate(db);
   globalForDb.lintDb = db;
   return db;
 }

@@ -19,18 +19,23 @@ export interface DepositRow {
   note: string | null;
   block_number: number;
   created_at: string;
+  /** Who is credited: the sender, or the student pool for an offering. */
+  beneficiary: string;
 }
 
-export type NewDeposit = Omit<DepositRow, "id" | "created_at">;
+export type NewDeposit = Omit<DepositRow, "id" | "created_at" | "beneficiary"> & { beneficiary?: string };
 
-/** Records a deposit once. A second claim of the same transfer returns the existing row. */
+/**
+ * Records a deposit once. A second claim of the same transfer returns the existing row.
+ * The credit goes to `beneficiary`: the sender, unless the deposit is an offering to the student pool.
+ */
 export function recordDeposit(d: NewDeposit): DepositRow {
   const db = getDb();
   db.prepare(
     `INSERT OR IGNORE INTO deposits
        (chain, tx_hash, log_index, from_address, asset, symbol, decimals, amount_raw,
-        price_usd, value_usd, cut, credit_usd, status, note, block_number)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        price_usd, value_usd, cut, credit_usd, status, note, block_number, beneficiary)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     d.chain,
     d.tx_hash.toLowerCase(),
@@ -47,6 +52,7 @@ export function recordDeposit(d: NewDeposit): DepositRow {
     d.status,
     d.note,
     d.block_number,
+    (d.beneficiary ?? d.from_address).toLowerCase(),
   );
   return db
     .prepare("SELECT * FROM deposits WHERE chain = ? AND tx_hash = ? AND log_index = ?")
@@ -61,16 +67,19 @@ export function depositsFor(address: string): DepositRow[] {
 
 export interface Balance {
   creditUsd: number;
+  bonusUsd: number;
   spentUsd: number;
   balanceUsd: number;
 }
 
+/** Credits from deposits plus crank bonuses, minus metered AI usage. */
 export function balanceOf(address: string): Balance {
   const db = getDb();
   const a = address.toLowerCase();
   const credit = db
-    .prepare("SELECT COALESCE(SUM(credit_usd), 0) AS v FROM deposits WHERE from_address = ? AND status = 'credited'")
+    .prepare("SELECT COALESCE(SUM(credit_usd), 0) AS v FROM deposits WHERE beneficiary = ? AND status = 'credited'")
     .get(a) as { v: number };
+  const bonus = db.prepare("SELECT COALESCE(SUM(bonus_usd), 0) AS v FROM cranks WHERE address = ?").get(a) as { v: number };
   const spent = db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS v FROM usage WHERE address = ?").get(a) as { v: number };
-  return { creditUsd: credit.v, spentUsd: spent.v, balanceUsd: credit.v - spent.v };
+  return { creditUsd: credit.v, bonusUsd: bonus.v, spentUsd: spent.v, balanceUsd: credit.v + bonus.v - spent.v };
 }

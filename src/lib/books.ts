@@ -19,8 +19,10 @@ export function books() {
   const thinking = one<{ usd: number }>("SELECT COALESCE(SUM(usd), 0) AS usd FROM agent_costs WHERE kind = 'inference'");
   const gas = one<{ usd: number }>("SELECT COALESCE(SUM(usd), 0) AS usd FROM agent_costs WHERE kind = 'gas'");
 
+  const cranks = one<{ n: number; usd: number }>("SELECT COUNT(*) AS n, COALESCE(SUM(bonus_usd), 0) AS usd FROM cranks");
+
   const earned = deposits.value - deposits.credited;
-  const spent = thinking.usd + gas.usd;
+  const spent = thinking.usd + gas.usd + cranks.usd;
 
   const recentSales = db.prepare("SELECT * FROM sales ORDER BY id DESC LIMIT 20").all();
   const recentRuns = (db.prepare("SELECT * FROM agent_runs ORDER BY id DESC LIMIT 10").all() as { decisions: string }[]).map(
@@ -32,7 +34,14 @@ export function books() {
     heldForReturn: { count: held.n, valueUsd: held.value },
     aiServed: { requests: usage.n, costUsd: usage.cost },
     sales: { count: sales.n, usdcOut: sales.usdc, gasUsd: sales.gas },
-    agent: { earnedUsd: earned, spentOnThinkingUsd: thinking.usd, spentOnGasUsd: gas.usd, netUsd: earned - spent },
+    agent: {
+      earnedUsd: earned,
+      spentOnThinkingUsd: thinking.usd,
+      spentOnGasUsd: gas.usd,
+      givenBackInCranksUsd: cranks.usd,
+      cranksTurned: cranks.n,
+      netUsd: earned - spent,
+    },
     recentSales,
     recentRuns,
   };

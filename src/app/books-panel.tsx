@@ -15,7 +15,14 @@ interface Books {
   leftoversBought: { count: number; valueUsd: number; creditedUsd: number };
   aiServed: { requests: number; costUsd: number };
   sales: { count: number; usdcOut: number; gasUsd: number };
-  agent: { earnedUsd: number; spentOnThinkingUsd: number; spentOnGasUsd: number; netUsd: number };
+  agent: {
+    earnedUsd: number;
+    spentOnThinkingUsd: number;
+    spentOnGasUsd: number;
+    givenBackInCranksUsd: number;
+    cranksTurned: number;
+    netUsd: number;
+  };
   recentRuns: { id: number; chain: string; dry_run: number; summary: string | null; created_at: string; decisions: Decision[] }[];
 }
 
@@ -95,6 +102,12 @@ export function BooksPanel() {
         <div>
           <dt>Agent spent thinking</dt>
           <dd>{usd(books.agent.spentOnThinkingUsd)}</dd>
+        </div>
+        <div>
+          <dt>Given back in cranks</dt>
+          <dd>
+            {usd(books.agent.givenBackInCranksUsd)} ({books.agent.cranksTurned} turned)
+          </dd>
         </div>
         <div className="ledger-total">
           <dt>Agent net</dt>
