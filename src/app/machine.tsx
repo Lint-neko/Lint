@@ -5,7 +5,7 @@ import { formatUnits } from "viem";
 import type { ChainKey } from "@/lib/chains";
 import type { DepositRow } from "@/lib/ledger";
 import type { ScanItem, ScanResult, Verdict } from "@/lib/scan";
-import { claim, connectWallet, feedLeftovers, hasInjectedWallet, type AccountView, type FeedEvent } from "./feed";
+import { claim, connectWallet, feedLeftovers, hasInjectedWallet, offerCrumbs, type AccountView, type FeedEvent } from "./feed";
 import { count, usd } from "./format";
 import { CapsulePanel } from "./capsule";
 import { TicketTray } from "./ticket";
@@ -52,9 +52,12 @@ function eventLine(event: FeedEvent): string[] {
     case "chain":
       if (event.status === "switching") return [`Switching your wallet to ${chain}…`];
       if (event.status === "confirm") return [`Confirm the transfer to Lint in your wallet (${chain}).`];
+      if (event.status === "sign") return [`Sign in your wallet that these crumbs are a gift to the student pool (${chain}).`];
       return [`Waiting for ${chain} to confirm…`];
     case "credited":
       return event.deposits.map(depositLine);
+    case "fortune":
+      return [`Gave ${usd(event.valueUsd)} to the student pool, which now holds ${usd(event.poolUsd)}.`];
     case "failed":
       return [`${chain}: ${event.message}`];
   }
@@ -76,7 +79,7 @@ function LedDigits({ value }: { value: number }) {
 
 function BeltItem({ item }: { item: ScanItem }) {
   return (
-    <li className={`belt-item v-${item.verdict}`}>
+    <li className={`belt-item v-${item.verdict}${item.offerable ? " v-offerable" : ""}`}>
       <div className="belt-top">
         <span className="belt-token">
           {item.amount} {item.symbol}
@@ -86,7 +89,7 @@ function BeltItem({ item }: { item: ScanItem }) {
       </div>
       <div className="belt-bottom">
         <span className="stamp">
-          {STAMP[item.verdict]}
+          {item.offerable ? "FOR THE BOX" : STAMP[item.verdict]}
           {item.verdict === "accept" ? ` +${count(item.prompts)}` : ""}
         </span>
         <span className="belt-reason">{item.reason}</span>
@@ -150,6 +153,8 @@ export function Machine() {
   const [feeding, setFeeding] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [account, setAccount] = useState<AccountView | null>(null);
+  const [offering, setOffering] = useState(false);
+  const [fortunes, setFortunes] = useState<string[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => setWalletAvailable(hasInjectedWallet()), []);
@@ -192,6 +197,28 @@ export function Machine() {
       setError(err instanceof Error ? err.message : "The scan failed.");
     } finally {
       setScanning(false);
+    }
+  }
+
+  async function onOffer() {
+    if (!result?.depositAddress) return;
+    setOffering(true);
+    try {
+      const connected = await connectWallet();
+      if (connected.toLowerCase() !== result.address.toLowerCase()) {
+        setLog((lines) => [...lines, `Your wallet is connected as ${connected}. Switch to ${result.address}, the wallet you scanned.`]);
+        return;
+      }
+      await offerCrumbs(connected, result.items, result.depositAddress, (event) => {
+        setLog((lines) => [...lines, ...eventLine(event)]);
+        if (event.type === "fortune") {
+          setFortunes((f) => [...f, event.fortune ?? "The fortune printer is out of paper. Your gift still went to the student pool."]);
+        }
+      });
+    } catch (err) {
+      setLog((lines) => [...lines, err instanceof Error ? err.message : String(err)]);
+    } finally {
+      setOffering(false);
     }
   }
 
@@ -325,6 +352,32 @@ export function Machine() {
               )}
             </div>
           )}
+
+          {result && doneRevealing && result.summary.offerable > 0 && result.depositAddress && (
+            <div className="offering">
+              <p className="panel-title">Offering box</p>
+              <p>
+                {result.summary.offerable} crumb{result.summary.offerable === 1 ? "" : "s"} worth{" "}
+                {usd(result.summary.offerableUsd)} {result.summary.offerable === 1 ? "is" : "are"} too small to credit but
+                cheap to move. Give {result.summary.offerable === 1 ? "it" : "them"} to Lint&apos;s student pool, which buys AI
+                for students, and draw a fortune. Lint takes no cut.
+              </p>
+              {walletAvailable ? (
+                <button className="offer-button" onClick={onOffer} disabled={offering}>
+                  {offering ? "Giving…" : "Give crumbs, draw a fortune"}
+                </button>
+              ) : (
+                <p className="muted small">Open this page in a browser with a wallet to give crumbs.</p>
+              )}
+            </div>
+          )}
+
+          {fortunes.map((f, i) => (
+            <figure className="omikuji" key={i}>
+              <figcaption>おみくじ · Your fortune</figcaption>
+              <p>{f}</p>
+            </figure>
+          ))}
 
           {log.length > 0 && (
             <ol className="receipt" aria-live="polite">

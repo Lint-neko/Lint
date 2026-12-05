@@ -24,6 +24,8 @@ interface Books {
     netUsd: number;
   };
   recentRuns: { id: number; chain: string; dry_run: number; summary: string | null; created_at: string; decisions: Decision[] }[];
+  studentPool: { offerings: number; givers: number; givenUsd: number; spentUsd: number; balanceUsd: number };
+  recentFortunes: { fortune: string; created_at: string }[];
 }
 
 /** The agent's gauge: fed when its cut covers its own gas and thinking, hungry when it doesn't. */
@@ -114,6 +116,21 @@ export function BooksPanel() {
           <dd>{usd(books.agent.netUsd)}</dd>
         </div>
       </dl>
+
+      <div className="pool">
+        <p className="panel-title">Student pool</p>
+        <p>
+          {books.studentPool.offerings === 0
+            ? "No offerings yet. Crumbs too small to credit can be given here, and they buy AI for students."
+            : `${books.studentPool.givers} giver${books.studentPool.givers === 1 ? "" : "s"} put ${usd(books.studentPool.givenUsd)} of crumbs in the offering box. Students have used ${usd(books.studentPool.spentUsd)}; ${usd(books.studentPool.balanceUsd)} is left.`}
+        </p>
+        {books.recentFortunes[0] && (
+          <figure className="omikuji small-slip">
+            <figcaption>Latest fortune</figcaption>
+            <p>{books.recentFortunes[0].fortune}</p>
+          </figure>
+        )}
+      </div>
 
       {lastRun && (
         <div className="last-run">

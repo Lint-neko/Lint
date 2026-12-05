@@ -500,6 +500,89 @@ button:disabled {
   width: 100%;
 }
 
+/* Offering box and fortune slips */
+
+.belt-item.v-offerable {
+  border-left-color: var(--marquee);
+}
+
+.v-offerable .stamp {
+  color: var(--marquee);
+}
+
+.offering {
+  background: var(--panel);
+  border: 2px dashed var(--marquee);
+  border-radius: 14px;
+  padding: 12px 14px;
+}
+
+.offering p {
+  margin: 0 0 10px;
+}
+
+.offer-button {
+  padding: 12px 18px;
+  font: inherit;
+  font-family: var(--dot);
+  font-size: 1.05rem;
+  letter-spacing: 0.04em;
+  border: 2px solid var(--marquee);
+  border-radius: 10px;
+  background: var(--paper);
+  color: var(--marquee);
+  cursor: pointer;
+}
+
+.omikuji {
+  margin: 0;
+  padding: 14px 16px;
+  background: var(--paper);
+  border: 1px solid var(--body-edge);
+  border-top: 6px solid var(--marquee);
+  border-radius: 4px;
+  white-space: pre-line;
+  animation: unroll 420ms ease-out;
+}
+
+.omikuji figcaption {
+  font-family: var(--dot);
+  color: var(--marquee);
+  letter-spacing: 0.08em;
+  margin-bottom: 6px;
+}
+
+.omikuji p {
+  margin: 0;
+}
+
+.small-slip {
+  font-size: 0.9rem;
+}
+
+@keyframes unroll {
+  from {
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .omikuji {
+    animation: none;
+  }
+}
+
+.pool {
+  margin: 0 0 14px;
+}
+
+.pool p {
+  margin: 0 0 8px;
+}
+
 /* Capsule machine */
 
 .capsule-panel {
