@@ -1,0 +1,389 @@
+"use client";
+
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { formatUnits } from "viem";
+import type { ChainKey } from "@/lib/chains";
+import type { DepositRow } from "@/lib/ledger";
+import type { ScanItem, ScanResult, Verdict } from "@/lib/scan";
+import { claim, connectWallet, feedLeftovers, hasInjectedWallet, type AccountView, type FeedEvent } from "./feed";
+import { count, usd } from "./format";
+import { TicketTray } from "./ticket";
+
+const STAMP: Record<Verdict, string> = {
+  accept: "ACCEPTED",
+  stuck: "STUCK",
+  no_buyer: "NO BUYER",
+  fees_eat_it: "NOT WORTH IT",
+  crumb: "CRUMB",
+  no_price: "NO PRICE",
+  in_use: "IN USE",
+};
+
+const CHAIN_NAME: Record<ChainKey, string> = {
+  ethereum: "Ethereum",
+  base: "Base",
+  arbitrum: "Arbitrum",
+  optimism: "Optimism",
+  unichain: "Unichain",
+};
+
+/** The ramen-ticket menu: what a balance of prompts is good for. Prompt counts are rough. */
+const MENU = [
+  { label: "A quick question", prompts: 1 },
+  { label: "Explain an error", prompts: 3 },
+  { label: "Review a pull request", prompts: 25 },
+  { label: "An evening of coding help", prompts: 300 },
+  { label: "A month of study help", prompts: 3000 },
+];
+
+const REVEAL_MS = 110;
+
+function depositLine(d: DepositRow): string {
+  const amount = Number(Number(formatUnits(BigInt(d.amount_raw), d.decimals)).toPrecision(6));
+  return d.status === "credited"
+    ? `Credited ${amount} ${d.symbol}: +${usd(d.credit_usd)}`
+    : `Held ${amount} ${d.symbol}: ${d.note ?? "held for return"}`;
+}
+
+function eventLine(event: FeedEvent): string[] {
+  const chain = CHAIN_NAME[event.chain];
+  switch (event.type) {
+    case "chain":
+      if (event.status === "switching") return [`Switching your wallet to ${chain}…`];
+      if (event.status === "confirm") return [`Confirm the transfer to Lint in your wallet (${chain}).`];
+      return [`Waiting for ${chain} to confirm…`];
+    case "credited":
+      return event.deposits.map(depositLine);
+    case "failed":
+      return [`${chain}: ${event.message}`];
+  }
+}
+
+const LED_DIGITS = 7;
+
+/** A seven-digit LED counter: unlit leading zeros stay dim, and it grows if the number does. */
+function LedDigits({ value }: { value: number }) {
+  const digits = String(Math.max(0, Math.floor(value)));
+  const padding = "0".repeat(Math.max(0, LED_DIGITS - digits.length));
+  return (
+    <span className="display-digits" aria-label={count(value)}>
+      <span className="off">{padding}</span>
+      {digits}
+    </span>
+  );
+}
+
+function BeltItem({ item }: { item: ScanItem }) {
+  return (
+    <li className={`belt-item v-${item.verdict}`}>
+      <div className="belt-top">
+        <span className="belt-token">
+          {item.amount} {item.symbol}
+        </span>
+        <span className="belt-chain">{item.chainName}</span>
+        <span className="belt-value">{usd(item.usd)}</span>
+      </div>
+      <div className="belt-bottom">
+        <span className="stamp">
+          {STAMP[item.verdict]}
+          {item.verdict === "accept" ? ` +${count(item.prompts)}` : ""}
+        </span>
+        <span className="belt-reason">{item.reason}</span>
+      </div>
+    </li>
+  );
+}
+
+function ManualClaim({ onClaimed }: { onClaimed: (account: AccountView, lines: string[]) => void }) {
+  const [chain, setChain] = useState<ChainKey>("base");
+  const [txHash, setTxHash] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function onSubmit(event: FormEvent) {
+    event.preventDefault();
+    setBusy(true);
+    setError(null);
+    try {
+      const { deposits, account } = await claim(chain, txHash.trim());
+      onClaimed(account, deposits.map(depositLine));
+      setTxHash("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not claim that deposit.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form className="claim-form" onSubmit={onSubmit}>
+      <select value={chain} onChange={(e) => setChain(e.target.value as ChainKey)} aria-label="Chain">
+        {Object.entries(CHAIN_NAME).map(([key, name]) => (
+          <option key={key} value={key}>
+            {name}
+          </option>
+        ))}
+      </select>
+      <input
+        value={txHash}
+        onChange={(e) => setTxHash(e.target.value)}
+        placeholder="Transaction hash 0x…"
+        spellCheck={false}
+        aria-label="Transaction hash"
+      />
+      <button type="submit" disabled={busy || !txHash.trim()}>
+        {busy ? "Checking…" : "Claim"}
+      </button>
+      {error && <p className="error">{error}</p>}
+    </form>
+  );
+}
+
+export function Machine() {
+  const [input, setInput] = useState("");
+  const [scanning, setScanning] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<ScanResult | null>(null);
+  const [shown, setShown] = useState(0);
+  const [walletAvailable, setWalletAvailable] = useState(false);
+  const [feeding, setFeeding] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const [account, setAccount] = useState<AccountView | null>(null);
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => setWalletAvailable(hasInjectedWallet()), []);
+  useEffect(() => () => {
+    if (timer.current) clearInterval(timer.current);
+  }, []);
+
+  const leftovers = result?.items.filter((i) => i.verdict !== "in_use") ?? [];
+  const inUse = result?.items.filter((i) => i.verdict === "in_use") ?? [];
+  const revealed = leftovers.slice(0, shown);
+  const offerPrompts = revealed.filter((i) => i.verdict === "accept").reduce((sum, i) => sum + i.prompts, 0);
+  const doneRevealing = result !== null && shown >= leftovers.length;
+  const displayPrompts = account ? account.prompts : offerPrompts;
+
+  async function onScan(event: FormEvent) {
+    event.preventDefault();
+    if (!input.trim() || scanning) return;
+    if (timer.current) clearInterval(timer.current);
+    setScanning(true);
+    setError(null);
+    setResult(null);
+    setShown(0);
+    setLog([]);
+    setAccount(null);
+    try {
+      const res = await fetch(`/api/scan?address=${encodeURIComponent(input.trim())}`);
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error ?? "The scan failed.");
+      const scan = body as ScanResult;
+      setResult(scan);
+      const total = scan.items.filter((i) => i.verdict !== "in_use").length;
+      // Show the machine inspecting each leftover in turn; the verdicts are already final.
+      timer.current = setInterval(() => {
+        setShown((n) => {
+          if (n + 1 >= total && timer.current) clearInterval(timer.current);
+          return Math.min(n + 1, total);
+        });
+      }, REVEAL_MS);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "The scan failed.");
+    } finally {
+      setScanning(false);
+    }
+  }
+
+  async function onFeed() {
+    if (!result?.depositAddress) return;
+    setFeeding(true);
+    setLog([]);
+    try {
+      const connected = await connectWallet();
+      if (connected.toLowerCase() !== result.address.toLowerCase()) {
+        setLog([`Your wallet is connected as ${connected}. Switch to ${result.address}, the wallet you scanned.`]);
+        return;
+      }
+      await feedLeftovers(connected, result.items, result.depositAddress, (event) => {
+        setLog((lines) => [...lines, ...eventLine(event)]);
+        if (event.type === "credited") setAccount(event.account);
+      });
+      setLog((lines) => [...lines, "Done. Scan again to see what is left."]);
+    } catch (err) {
+      setLog((lines) => [...lines, err instanceof Error ? err.message : String(err)]);
+    } finally {
+      setFeeding(false);
+    }
+  }
+
+  return (
+    <section className="machine" aria-label="Lint machine">
+      <header className="marquee">
+        <h1>LINT</h1>
+        <p>Leftovers in. AI out.</p>
+      </header>
+
+      <div className="machine-body">
+        <div className="front">
+          <div className="display" aria-live="polite">
+            <span className="display-label">{account ? "Prompts in your balance" : "Prompts on offer"}</span>
+            <LedDigits value={displayPrompts} />
+            <span className="display-sub">
+              {account
+                ? `${usd(account.balanceUsd)} balance`
+                : result
+                  ? doneRevealing
+                    ? `${usd(result.summary.creditUsd)} from ${result.summary.accepted} leftover${result.summary.accepted === 1 ? "" : "s"}`
+                    : "Inspecting…"
+                  : scanning
+                    ? "Reading five chains…"
+                    : "Insert a wallet"}
+            </span>
+          </div>
+
+          <form className="slot" onSubmit={onScan}>
+            <label htmlFor="wallet" className="slot-label">
+              Wallet address or ENS name
+            </label>
+            <div className="slot-row">
+              <input
+                id="wallet"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                placeholder="0x… or name.eth"
+                spellCheck={false}
+                autoComplete="off"
+              />
+              <button type="submit" disabled={scanning}>
+                {scanning ? "Reading…" : "Scan"}
+              </button>
+            </div>
+            <p className="slot-note">Scanning signs nothing and moves nothing.</p>
+          </form>
+
+          {error && <p className="error">{error}</p>}
+
+          {!result && !scanning && (
+            <ol className="how">
+              <li>
+                <strong>1. Scan</strong>
+                Lint reads five chains and checks every leftover against a live Uniswap quote.
+              </li>
+              <li>
+                <strong>2. Feed</strong>
+                Send the ones it accepts from your wallet. Each credit is checked on-chain.
+              </li>
+              <li>
+                <strong>3. Ticket</strong>
+                Sign once and get an API key for AI, paid for by what you fed it.
+              </li>
+            </ol>
+          )}
+
+          {result && (
+            <div className="belt-wrap">
+              <p className="belt-heading">
+                {result.ensName ?? result.address}
+                {leftovers.length === 0 && " has no leftovers Lint can see."}
+              </p>
+              {leftovers.length > 0 && (
+                <ul className="belt" aria-live="polite">
+                  {revealed.map((item) => (
+                    <BeltItem key={`${item.chain}:${item.token ?? "eth"}`} item={item} />
+                  ))}
+                </ul>
+              )}
+              {inUse.length > 0 && doneRevealing && (
+                <details className="in-use">
+                  <summary>
+                    {inUse.length} balance{inUse.length === 1 ? "" : "s"} left alone: money in use
+                  </summary>
+                  <ul className="belt">
+                    {inUse.map((item) => (
+                      <BeltItem key={`${item.chain}:${item.token ?? "eth"}`} item={item} />
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+          )}
+
+          {result && doneRevealing && result.summary.accepted > 0 && (
+            <div className="feed">
+              {!result.depositAddress ? (
+                <p className="muted">Feeding is not open yet: Lint&apos;s wallet is not set up on this server.</p>
+              ) : walletAvailable ? (
+                <button className="feed-button" onClick={onFeed} disabled={feeding}>
+                  {feeding ? "Feeding…" : `Feed ${result.summary.accepted} leftover${result.summary.accepted === 1 ? "" : "s"} to Lint`}
+                </button>
+              ) : (
+                <p className="muted">
+                  No browser wallet found. Send leftovers to <code>{result.depositAddress}</code> from any wallet, then
+                  claim each transfer below.
+                </p>
+              )}
+            </div>
+          )}
+
+          {log.length > 0 && (
+            <ol className="receipt" aria-live="polite">
+              {log.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          )}
+
+          {result?.depositAddress && doneRevealing && (
+            <details className="manual">
+              <summary>Sent something from another app? Claim it</summary>
+              <ManualClaim
+                onClaimed={(view, lines) => {
+                  setAccount(view);
+                  setLog((current) => [...current, ...lines]);
+                }}
+              />
+            </details>
+          )}
+        </div>
+
+        <aside className="side">
+          <div className="menu">
+            <p className="panel-title">What your prompts buy</p>
+            <ul>
+              {MENU.map((m) => {
+                const lit = displayPrompts >= m.prompts;
+                return (
+                  <li key={m.label} className={lit ? "lit" : ""}>
+                    <span className="lamp" aria-hidden="true" />
+                    <span className="menu-label">{m.label}</span>
+                    <span className="menu-cost">≈{count(m.prompts)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+
+          <TicketTray walletAvailable={walletAvailable} balanceUsd={account?.balanceUsd ?? 0} />
+        </aside>
+      </div>
+
+      {result && (
+        <footer className="fine-print">
+          <p>
+            Chains read:{" "}
+            {result.chains
+              .map((c) => (!c.ok ? `${c.name} (unreachable)` : c.unreadTokens ? `${c.name} (${c.unreadTokens} tokens unread)` : c.name))
+              .join(", ")}
+            . Tokens are priced at what Uniswap will pay for them, after the swap fee and Lint&apos;s cut.
+          </p>
+          <p>
+            A prompt means {count(result.assumptions.promptShape.inputTokens)} tokens in and{" "}
+            {count(result.assumptions.promptShape.outputTokens)} out on {result.assumptions.modelLabel} at list price
+            ({usd(result.assumptions.usdPerPrompt)}). Fees use live gas prices. Transfers over $
+            {result.assumptions.policy.maxDepositUsd} are held for return, not credited.
+          </p>
+        </footer>
+      )}
+    </section>
+  );
+}
