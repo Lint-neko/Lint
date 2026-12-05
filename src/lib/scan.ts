@@ -12,6 +12,7 @@ import {
 } from "viem";
 import { normalize } from "viem/ens";
 import { CHAINS, getClient, type ChainInfo, type ChainKey } from "./chains";
+import { depositAddress } from "./config";
 import { MODELS, POLICY, PRICES_AS_OF, PROMPT_SHAPE, activeModel, cutFor, usdPerPrompt, type ModelId } from "./policy";
 import { ETH_PRICE_KEY, getPrices, type Price } from "./prices";
 import { getListedTokens, type ListedToken } from "./tokenlist";
@@ -109,11 +110,6 @@ interface ChainRead {
 }
 
 export class InputError extends Error {}
-
-export function depositAddress(): Address | null {
-  const value = process.env.LINT_DEPOSIT_ADDRESS;
-  return value && isAddress(value) ? getAddress(value) : null;
-}
 
 export async function resolveInput(input: string): Promise<{ address: Address; ensName: string | null }> {
   const trimmed = input.trim();
