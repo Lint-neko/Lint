@@ -5,7 +5,8 @@ import type {
   ChatCompletionCreateParamsStreaming,
 } from "groq-sdk/resources/chat/completions";
 import type { CompletionUsage } from "groq-sdk/resources/completions";
-import type { NextRequest } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
+import { depositAddress } from "@/lib/config";
 import { apiError, authenticate, groq, upstreamError } from "@/lib/groq";
 import { balanceOf } from "@/lib/ledger";
 import { recordUsage } from "@/lib/metering";
@@ -13,6 +14,34 @@ import { MODELS, isSupportedModel } from "@/lib/policy";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
+
+/**
+ * 402 with refill instructions an agent can follow on its own: scan its wallet, send what Lint
+ * accepts to the deposit address, claim each transaction, then retry.
+ */
+function outOfCredit(request: NextRequest, address: string, balanceUsd: number, message: string) {
+  const origin = request.nextUrl.origin;
+  return NextResponse.json(
+    {
+      error: { message, type: "insufficient_quota", code: null },
+      lint: {
+        balanceUsd,
+        refill: {
+          depositAddress: depositAddress(),
+          scan: `${origin}/api/scan?address=${address}`,
+          claim: { method: "POST", url: `${origin}/api/deposits`, body: { chain: "<chain>", txHash: "<hash>" } },
+          steps: [
+            "GET the scan URL. Items with verdict 'accept' are what Lint will take; sendRaw is the exact amount.",
+            "Send each accepted item to depositAddress on its chain: tokens with transfer(), ETH last.",
+            "POST each transaction hash to the claim URL. Your balance updates once it is confirmed.",
+            "Retry the request.",
+          ],
+        },
+      },
+    },
+    { status: 402 },
+  );
+}
 
 /** Opens a stream and waits for its first chunk, so a rejected request fails before we answer. */
 async function openStream(ai: Groq, params: ChatCompletionCreateParamsStreaming) {
@@ -52,15 +81,16 @@ export async function POST(request: NextRequest) {
 
   const { balanceUsd } = balanceOf(account.address);
   if (balanceUsd <= 0) {
-    return apiError(402, "insufficient_quota", "Your Lint balance is empty. Feed it more leftovers.");
+    return outOfCredit(request, account.address, balanceUsd, "Your Lint balance is empty. Feed it more leftovers.");
   }
   const requested = [body.max_completion_tokens, body.max_tokens].find((v) => typeof v === "number") as number | undefined;
   const maxTokens = requested ?? MODELS[model].maxCompletionTokens;
   const worstOutput = (maxTokens * MODELS[model].outputPerMTok) / 1_000_000;
   if (worstOutput > balanceUsd) {
-    return apiError(
-      402,
-      "insufficient_quota",
+    return outOfCredit(
+      request,
+      account.address,
+      balanceUsd,
       `This request could produce ${maxTokens} tokens, up to $${worstOutput.toFixed(4)} on ${MODELS[model].label}, and your balance is $${balanceUsd.toFixed(4)}. Set a lower max_completion_tokens or feed more leftovers.`,
     );
   }
