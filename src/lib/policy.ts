@@ -22,24 +22,33 @@ export function cutFor(symbol: string): number {
 }
 
 /**
- * Anthropic list prices in USD per million tokens, from the Claude API reference
- * (price table cached 6 Oct 2026). Haiku 5.5's rate applies to prompts up to 100K tokens.
+ * Groq list prices in USD per million tokens, from Groq's models page (5 Dec 2026). These are
+ * the only chat models there with a public price and production status; Groq's Llama models
+ * are "Contact Sales". Groq charges half price for cached input tokens on both.
  */
 export const MODELS = {
-  "claude-opus-5-5": { label: "Claude Opus 5.5", inputPerMTok: 4, outputPerMTok: 20 },
-  "claude-sonnet-5-5": { label: "Claude Sonnet 5.5", inputPerMTok: 2, outputPerMTok: 10 },
-  "claude-haiku-5-5": { label: "Claude Haiku 5.5", inputPerMTok: 0.1, outputPerMTok: 0.5 },
+  "openai/gpt-oss-120b": { label: "GPT-OSS 120B on Groq", inputPerMTok: 0.33, outputPerMTok: 0.71, maxCompletionTokens: 65_536 },
+  "openai/gpt-oss-20b": { label: "GPT-OSS 20B on Groq", inputPerMTok: 0.17, outputPerMTok: 0.36, maxCompletionTokens: 65_536 },
 } as const;
 
-export type ModelId = keyof typeof MODELS;
-export const PRICES_AS_OF = "2026-10-06";
+export const CACHED_INPUT_DISCOUNT = 0.5;
 
-/** What one "prompt" means when Lint converts dollars into prompts for display. */
+export function isSupportedModel(model: unknown): model is ModelId {
+  return typeof model === "string" && model in MODELS;
+}
+
+export type ModelId = keyof typeof MODELS;
+export const PRICES_AS_OF = "2026-12-05";
+
+/**
+ * What one "prompt" means when Lint converts dollars into prompts for display. GPT-OSS models
+ * reason before answering and reasoning counts as output, so real prompts can cost more.
+ */
 export const PROMPT_SHAPE = { inputTokens: 1_000, outputTokens: 500 } as const;
 
 export function activeModel(): ModelId {
   const fromEnv = process.env.LINT_MODEL;
-  return fromEnv && fromEnv in MODELS ? (fromEnv as ModelId) : "claude-opus-5-5";
+  return fromEnv && fromEnv in MODELS ? (fromEnv as ModelId) : "openai/gpt-oss-120b";
 }
 
 export function usdPerPrompt(model: ModelId): number {
