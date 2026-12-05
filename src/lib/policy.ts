@@ -17,6 +17,18 @@ export const POLICY = {
   maxPriceImpactPct: 5,
 } as const;
 
+/** When Lint's agent sells what it has pooled. Rules decide what may be sold; the model may only hold back. */
+export const AGENT = {
+  /** Don't sell a pile worth less than this; wait for more to pool. */
+  minSaleUsd: 0.5,
+  /** Don't sell if Uniswap's swap fee is more than this share of the proceeds. */
+  maxGasShare: 0.1,
+  /** Don't sell if it would move the price more than this (percent). */
+  maxImpactPct: 3,
+  /** The model the agent thinks with, paid from its own earnings. */
+  model: "openai/gpt-oss-20b",
+} as const;
+
 const LOW_RISK_SYMBOLS = new Set(["ETH", "WETH", "USDC", "USDC.E", "USDBC", "USDT", "USDT0", "DAI", "USDS", "PYUSD", "GHO"]);
 
 export function cutFor(symbol: string): number {

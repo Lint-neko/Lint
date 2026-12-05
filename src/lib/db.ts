@@ -49,6 +49,40 @@ CREATE TABLE IF NOT EXISTS usage (
   created_at          TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
 );
 CREATE INDEX IF NOT EXISTS usage_address ON usage (address);
+
+-- The agent's own books: each run's decisions, each sale, and what the agent spent itself.
+CREATE TABLE IF NOT EXISTS agent_runs (
+  id            INTEGER PRIMARY KEY,
+  chain         TEXT    NOT NULL,
+  dry_run       INTEGER NOT NULL,
+  decisions     TEXT    NOT NULL,          -- JSON list of { symbol, action, reason, ... }
+  summary       TEXT,
+  created_at    TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS sales (
+  id                INTEGER PRIMARY KEY,
+  run_id            INTEGER NOT NULL,
+  chain             TEXT    NOT NULL,
+  token             TEXT    NOT NULL,      -- lowercase
+  symbol            TEXT    NOT NULL,
+  amount_raw        TEXT    NOT NULL,
+  usdc_out          REAL    NOT NULL,
+  gas_usd           REAL    NOT NULL,
+  tx_hash           TEXT    NOT NULL UNIQUE,
+  approval_tx_hash  TEXT,
+  route             TEXT,
+  created_at        TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
+
+CREATE TABLE IF NOT EXISTS agent_costs (
+  id          INTEGER PRIMARY KEY,
+  run_id      INTEGER,
+  kind        TEXT    NOT NULL,            -- 'inference' (its own thinking) | 'gas'
+  usd         REAL    NOT NULL,
+  note        TEXT,
+  created_at  TEXT    NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+);
 `;
 
 const globalForDb = globalThis as unknown as { lintDb?: DatabaseSync };
