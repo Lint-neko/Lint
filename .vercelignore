@@ -1,0 +1,15 @@
+# Secrets and local state never leave this machine as files. Settings go in Vercel's
+# environment variables instead.
+.env*
+!.env.example
+data/
+
+# Built or installed on Vercel
+.next/
+node_modules/
+
+# Not part of the app
+research/
+*.db
+*.db-wal
+*.db-shm

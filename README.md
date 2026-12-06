@@ -77,7 +77,7 @@ the machine tries to be worth a look even when a scan comes up empty.
 
 ## Run it
 
-Requirements: Node 24 (for its built-in SQLite) and pnpm.
+Requirements: Node 24 and pnpm.
 
 ```bash
 pnpm install
@@ -94,10 +94,11 @@ Settings, all in `.env.local`:
 | `GROQ_API_KEY` | Lint's Groq key. Users' requests are forwarded with it. |
 | `LINT_AGENT_TOKEN` | Operator token for running the agent and issuing the student pool's key. |
 | `RPC_ETHEREUM`, `RPC_BASE`, ... | Your own RPC URLs. Optional; public nodes are the fallback. |
-| `LINT_DB_PATH` | Where the SQLite ledger lives. Defaults to `./data/lint.db`. |
+| `LINT_DB_PATH` | Where the local SQLite ledger lives. Defaults to `./data/lint.db`. |
+| `TURSO_DATABASE_URL`, `TURSO_AUTH_TOKEN` | A Turso database for the ledger, for hosts without a lasting disk. `LINT_DB_URL` and `LINT_DB_TOKEN` work too. |
 | `LINT_MODEL` | Model used to count prompts: `openai/gpt-oss-120b` (default) or `openai/gpt-oss-20b`. |
 
-The ledger is a SQLite file, so host it somewhere with a persistent disk.
+Locally the ledger is a SQLite file. On Vercel, where each request gets a fresh disk, it lives in Turso, which speaks the same SQL; Vercel's Turso integration fills in both variables. Lint refuses to start on Vercel without one, so balances can't silently vanish.
 
 Run the agent once (a dry run by default; send `"dryRun": false` to sell):
 
