@@ -14,6 +14,9 @@ own gas and its own thinking out of it, and publishes its books.
 
 Built for ETHGlobal Agentic Markets, December 2026.
 
+**Live:** [lint-leftovers.vercel.app](https://lint-leftovers.vercel.app). It runs on mainnet with
+real money, so send small amounts.
+
 ## How it works
 
 The site is one machine, styled after Japanese vending, ticket and gacha machines.

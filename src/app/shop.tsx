@@ -6,9 +6,12 @@ import { Street } from "./decor";
 import { Machine } from "./machine";
 import type { Mood } from "./neko";
 
-/** The cat's mood comes from the agent's real books: fed when its cut covers its own costs. */
+/**
+ * The cat's mood comes from the agent's real books: fed when its cut covers its own costs. It naps
+ * until Lint has bought something; an agent run with nothing to sell doesn't count as being fed.
+ */
 export function moodOf(books: Books | null): Mood {
-  if (!books || (books.leftoversBought.count === 0 && books.recentRuns.length === 0)) return "waiting";
+  if (!books || books.leftoversBought.count === 0) return "waiting";
   return books.agent.netUsd >= 0 ? "fed" : "hungry";
 }
 
