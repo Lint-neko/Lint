@@ -19,7 +19,22 @@
   --paper: #fffdf7;
   --error: #b3261e;
   --dot: var(--font-dot), ui-monospace, monospace;
+  --brush: var(--font-brush), "Hiragino Mincho ProN", "Yu Mincho", serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  --wave: #ddd6c8;
+  --petal: #f4b6c2;
+  --lantern: #d2412f;
+  --lantern-cap: #2b2522;
+  --neko-fur: #fffdf8;
+  --neko-line: #2b2522;
+  --neko-pink: #f3a6b2;
+  --neko-gold: #e8b93a;
+  --neko-red: #c7362c;
+  --neko-patch: #e59a4a;
+  --neko-dark: #3b332e;
+  --neko-sweat: #8ec9ee;
+  --jp-ink: #c7362c;
+  --glass: rgb(255 255 255 / 55%);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -38,6 +53,13 @@
     --lamp-off: #4a463e;
     --paper: #2a2823;
     --error: #ff8a80;
+    --wave: #1b1a18;
+    --petal: #b97a86;
+    --lantern: #b8392a;
+    --neko-fur: #f4efe4;
+    --neko-line: #191513;
+    --jp-ink: #ff8a78;
+    --glass: rgb(255 255 255 / 10%);
   }
 }
 
@@ -47,16 +69,25 @@
 
 body {
   margin: 0;
-  background: var(--street);
+  /* Seigaiha, the blue-ocean-wave pattern, drawn faintly behind the street. */
+  background-color: var(--street);
+  background-image:
+    radial-gradient(circle at 100% 150%, var(--street) 24%, var(--wave) 24% 28%, var(--street) 28% 36%, var(--wave) 36% 40%, transparent 40%),
+    radial-gradient(circle at 0 150%, var(--street) 24%, var(--wave) 24% 28%, var(--street) 28% 36%, var(--wave) 36% 40%, transparent 40%),
+    radial-gradient(circle at 50% 100%, var(--wave) 10%, var(--street) 10% 23%, var(--wave) 23% 30%, var(--street) 30% 43%, var(--wave) 43% 50%, var(--street) 50% 63%, var(--wave) 63% 71%, transparent 71%),
+    radial-gradient(circle at 100% 50%, var(--wave) 5%, var(--street) 5% 15%, var(--wave) 15% 20%, var(--street) 20% 29%, var(--wave) 29% 34%, var(--street) 34% 44%, var(--wave) 44% 49%, transparent 49%),
+    radial-gradient(circle at 0 50%, var(--wave) 5%, var(--street) 5% 15%, var(--wave) 15% 20%, var(--street) 20% 29%, var(--wave) 29% 34%, var(--street) 34% 44%, var(--wave) 44% 49%, transparent 49%);
+  background-size: 80px 40px;
   color: var(--ink);
   font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   line-height: 1.5;
 }
 
 .page {
+  position: relative;
   max-width: 1040px;
   margin: 0 auto;
-  padding: 32px 16px 80px;
+  padding: 116px 16px 80px;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 28px;
@@ -82,23 +113,31 @@ code {
 /* The machine */
 
 .machine {
+  position: relative;
+  z-index: 1;
   background: var(--body);
   border: 3px solid var(--body-edge);
   border-radius: 24px;
-  overflow: hidden;
   box-shadow:
     0 2px 0 var(--body-edge),
     0 24px 48px -24px rgb(0 0 0 / 35%);
 }
 
+/* The maneki-neko sits on the machine's roof. */
+.roof-cat {
+  position: absolute;
+  top: -102px;
+  right: 34px;
+  z-index: 2;
+  filter: drop-shadow(0 4px 2px rgb(0 0 0 / 18%));
+}
+
 .marquee {
+  position: relative;
   background: var(--marquee);
   color: var(--marquee-ink);
-  padding: 18px 24px 14px;
-  display: flex;
-  align-items: baseline;
-  gap: 16px;
-  flex-wrap: wrap;
+  padding: 18px 150px 16px 88px;
+  border-radius: 21px 21px 0 0;
   border-bottom: 3px solid rgb(0 0 0 / 18%);
 }
 
@@ -111,11 +150,96 @@ code {
   line-height: 1;
 }
 
+.marquee .kana {
+  font-size: 1.4rem;
+  letter-spacing: 0.1em;
+  opacity: 0.9;
+}
+
 .marquee p {
-  margin: 0;
+  margin: 8px 0 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+}
+
+.proverb {
+  font-family: var(--brush);
+  font-size: 1.35rem;
+  letter-spacing: 0.08em;
+}
+
+.proverb-en {
   font-family: var(--dot);
-  font-size: 1.15rem;
-  opacity: 0.92;
+  font-size: 0.95rem;
+  opacity: 0.9;
+}
+
+/* A red paper lantern (chōchin) hanging at the sign's left end. */
+.lantern {
+  position: absolute;
+  left: 22px;
+  top: 14px;
+  width: 46px;
+  height: 64px;
+  display: grid;
+  place-items: center;
+  border-radius: 45% / 40%;
+  background:
+    repeating-linear-gradient(180deg, transparent 0 7px, rgb(0 0 0 / 14%) 7px 8px),
+    radial-gradient(circle at 40% 35%, #ff8f6b, var(--lantern) 70%);
+  box-shadow: 0 0 18px rgb(255 140 80 / 45%);
+  transform-origin: 50% -14px;
+  animation: sway 4.5s ease-in-out infinite;
+}
+
+.lantern::before,
+.lantern::after {
+  content: "";
+  position: absolute;
+  left: 9px;
+  right: 9px;
+  height: 7px;
+  border-radius: 3px;
+  background: var(--lantern-cap);
+}
+
+.lantern::before {
+  top: -4px;
+}
+
+.lantern::after {
+  bottom: -4px;
+}
+
+.lantern span {
+  font-family: var(--brush);
+  font-size: 1.5rem;
+  color: var(--lantern-cap);
+}
+
+@keyframes sway {
+  0%,
+  100% {
+    transform: rotate(-4deg);
+  }
+  50% {
+    transform: rotate(4deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .marquee {
+    padding: 16px 16px 14px 78px;
+  }
+  .marquee h1 {
+    font-size: 2.3rem;
+  }
+  .roof-cat {
+    right: 12px;
+    top: -92px;
+  }
 }
 
 .machine-body {
@@ -359,19 +483,37 @@ button:disabled {
   }
 }
 
+/* A hanko seal: the Japanese word in red ink inside a ring, and the English beside it. */
 .stamp {
   flex: none;
-  font-family: var(--dot);
-  font-size: 0.85rem;
-  letter-spacing: 0.06em;
-  padding: 1px 7px;
-  border: 2px solid currentColor;
-  border-radius: 6px;
-  transform: rotate(-2deg);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   color: var(--reject);
 }
 
+.seal {
+  font-family: var(--brush);
+  font-size: 1rem;
+  line-height: 1;
+  padding: 4px 6px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  transform: rotate(-4deg);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+.seal-en {
+  font-family: var(--dot);
+  font-size: 0.82rem;
+  letter-spacing: 0.05em;
+}
+
 .v-accept .stamp {
+  color: var(--marquee);
+}
+
+.v-accept .seal-en {
   color: var(--accept);
 }
 
@@ -597,7 +739,7 @@ button:disabled {
   margin-bottom: 10px;
   border-radius: 50% 50% 12px 12px / 60% 60% 12px 12px;
   background:
-    radial-gradient(circle at 30% 30%, rgb(255 255 255 / 55%), transparent 40%),
+    radial-gradient(circle at 30% 30%, var(--glass), transparent 40%),
     var(--paper);
   border: 2px solid var(--body-edge);
   overflow: hidden;
@@ -829,4 +971,154 @@ button:disabled {
 .last-run ul {
   margin: 6px 0 0;
   padding-left: 18px;
+}
+
+/* Japanese labels: the word in brush ink, then the English. */
+
+.jp {
+  font-family: var(--brush);
+  color: var(--jp-ink);
+  letter-spacing: 0.04em;
+  text-transform: none;
+  font-size: 1.15em;
+}
+
+.display .jp {
+  font-family: var(--dot);
+  color: var(--led);
+}
+
+.menu-label {
+  display: grid;
+  line-height: 1.25;
+}
+
+.menu-jp {
+  font-family: var(--brush);
+  font-size: 0.95rem;
+  color: var(--jp-ink);
+}
+
+.menu li:not(.lit) .menu-jp {
+  opacity: 0.55;
+}
+
+.offering-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 6px;
+}
+
+.offering-head .panel-title {
+  margin: 0;
+}
+
+/* The lucky cat */
+
+.neko {
+  display: block;
+  overflow: visible;
+}
+
+.neko-paw {
+  transform-box: view-box;
+  transform-origin: 90px 92px;
+}
+
+.neko-fed .neko-paw {
+  animation: beckon 1.6s ease-in-out infinite;
+}
+
+@keyframes beckon {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-16deg);
+  }
+}
+
+.neko-zzz {
+  animation: drift 3s ease-in-out infinite;
+}
+
+@keyframes drift {
+  0%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.4;
+  }
+  50% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+.books-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.books-head .gauge {
+  display: inline-block;
+  margin: 6px 0 0;
+}
+
+.gauge .jp {
+  font-size: 1em;
+  color: inherit;
+}
+
+/* Cherry-blossom petals drifting behind everything. */
+
+.petals {
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  z-index: 0;
+}
+
+.petal {
+  position: absolute;
+  top: -20px;
+  background: var(--petal);
+  border-radius: 80% 0 80% 0;
+  opacity: 0.75;
+  animation-name: fall;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+}
+
+@keyframes fall {
+  0% {
+    transform: translate(0, -20px) rotate(0deg);
+  }
+  50% {
+    transform: translate(40px, 50vh) rotate(180deg);
+  }
+  100% {
+    transform: translate(-20px, 105vh) rotate(360deg);
+  }
+}
+
+.books {
+  position: relative;
+  z-index: 1;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .lantern,
+  .neko-fed .neko-paw,
+  .neko-zzz,
+  .petal {
+    animation: none;
+  }
+  .petals {
+    display: none;
+  }
 }

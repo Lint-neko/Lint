@@ -28,10 +28,17 @@ export function TicketTray({ walletAvailable, balanceUsd }: { walletAvailable: b
 
   return (
     <div className="tray">
-      <p className="panel-title">Ticket</p>
+      <p className="panel-title">
+        <span lang="ja" className="jp">
+          発券口
+        </span>{" "}
+        Ticket
+      </p>
       {issued ? (
         <div className="ticket">
-          <p className="ticket-head">LINT · API KEY</p>
+          <p className="ticket-head">
+            LINT <span lang="ja">食券</span> · API KEY
+          </p>
           <code className="ticket-key">{issued}</code>
           <p className="ticket-note">Copy it now. Lint keeps only a hash and can&apos;t show it again.</p>
           <p className="ticket-note">
