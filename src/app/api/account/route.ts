@@ -11,13 +11,13 @@ export async function GET(request: NextRequest) {
   if (!isAddress(address)) {
     return NextResponse.json({ error: "Enter a wallet address (0x…)." }, { status: 400 });
   }
-  const balance = balanceOf(address);
+  const [balance, deposits] = await Promise.all([balanceOf(address), depositsFor(address)]);
   const model = activeModel();
   return NextResponse.json({
     address: address.toLowerCase(),
     ...balance,
     prompts: Math.floor(balance.balanceUsd / usdPerPrompt(model)),
     model: MODELS[model].label,
-    deposits: depositsFor(address),
+    deposits,
   });
 }

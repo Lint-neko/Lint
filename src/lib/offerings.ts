@@ -1,7 +1,7 @@
 import { isHash, type Hash, type Hex } from "viem";
 import { CHAINS, getClient } from "./chains";
 import { offeringText } from "./challenge";
-import { STUDENT_POOL, getDb } from "./db";
+import { STUDENT_POOL, exec, query, queryOne } from "./db";
 import { claimDeposit } from "./deposits";
 import { groq } from "./groq";
 import { balanceOf, type Balance, type DepositRow } from "./ledger";
@@ -39,9 +39,10 @@ async function drawFortune(deposits: DepositRow[], chain: string): Promise<strin
       ],
     });
     if (completion.usage) {
-      getDb()
-        .prepare("INSERT INTO agent_costs (run_id, kind, usd, note) VALUES (NULL, 'inference', ?, ?)")
-        .run(costOf(AGENT.model, completion.usage), "Writing a fortune for an offering");
+      await exec("INSERT INTO agent_costs (run_id, kind, usd, note) VALUES (NULL, 'inference', ?, ?)", [
+        costOf(AGENT.model, completion.usage),
+        "Writing a fortune for an offering",
+      ]);
     }
     return completion.choices[0]?.message?.content?.trim() || null;
   } catch (err) {
@@ -59,14 +60,13 @@ export async function makeOffering(chainKey: string, txHash: string, signature: 
   if (!info) throw new OfferingError(`Unknown chain "${chainKey}".`);
   if (!isHash(txHash)) throw new OfferingError("That is not a transaction hash.");
   if (!/^0x[0-9a-fA-F]+$/.test(signature)) throw new OfferingError("Not a signature.");
-  const db = getDb();
-
-  const existing = db.prepare("SELECT fortune, value_usd FROM offerings WHERE chain = ? AND tx_hash = ?").get(info.key, txHash.toLowerCase()) as
-    | { fortune: string | null; value_usd: number }
-    | undefined;
+  const existing = await queryOne<{ fortune: string | null; value_usd: number }>(
+    "SELECT fortune, value_usd FROM offerings WHERE chain = ? AND tx_hash = ?",
+    [info.key, txHash.toLowerCase()],
+  );
   if (existing) {
-    const deposits = db.prepare("SELECT * FROM deposits WHERE chain = ? AND tx_hash = ?").all(info.key, txHash.toLowerCase()) as unknown as DepositRow[];
-    return { deposits, valueUsd: existing.value_usd, fortune: existing.fortune, pool: balanceOf(STUDENT_POOL) };
+    const deposits = await query<DepositRow>("SELECT * FROM deposits WHERE chain = ? AND tx_hash = ?", [info.key, txHash.toLowerCase()]);
+    return { deposits, valueUsd: existing.value_usd, fortune: existing.fortune, pool: await balanceOf(STUDENT_POOL) };
   }
 
   const client = getClient(info.key);
@@ -82,10 +82,11 @@ export async function makeOffering(chainKey: string, txHash: string, signature: 
     .catch(() => false);
   if (!signed) throw new OfferingError("The signature is not from the wallet that sent the transaction.");
 
-  const credited = db
-    .prepare("SELECT COUNT(*) AS n FROM deposits WHERE chain = ? AND tx_hash = ? AND beneficiary != ?")
-    .get(info.key, txHash.toLowerCase(), STUDENT_POOL) as { n: number };
-  if (credited.n > 0) throw new OfferingError("Those transfers were already credited to you, so they can't be given now.");
+  const credited = await queryOne<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM deposits WHERE chain = ? AND tx_hash = ? AND beneficiary != ?",
+    [info.key, txHash.toLowerCase(), STUDENT_POOL],
+  );
+  if ((credited?.n ?? 0) > 0) throw new OfferingError("Those transfers were already credited to you, so they can't be given now.");
 
   const deposits = await claimDeposit(info.key, txHash, { beneficiary: STUDENT_POOL, cut: 0, onlyFrom: tx.from });
   if (deposits.some((d) => d.beneficiary !== STUDENT_POOL)) {
@@ -94,12 +95,12 @@ export async function makeOffering(chainKey: string, txHash: string, signature: 
 
   const valueUsd = deposits.filter((d) => d.status === "credited").reduce((sum, d) => sum + d.credit_usd, 0);
   const fortune = await drawFortune(deposits, info.name);
-  db.prepare("INSERT OR IGNORE INTO offerings (address, chain, tx_hash, value_usd, fortune) VALUES (?, ?, ?, ?, ?)").run(
+  await exec("INSERT OR IGNORE INTO offerings (address, chain, tx_hash, value_usd, fortune) VALUES (?, ?, ?, ?, ?)", [
     tx.from.toLowerCase(),
     info.key,
     txHash.toLowerCase(),
     valueUsd,
     fortune,
-  );
-  return { deposits, valueUsd, fortune, pool: balanceOf(STUDENT_POOL) };
+  ]);
+  return { deposits, valueUsd, fortune, pool: await balanceOf(STUDENT_POOL) };
 }

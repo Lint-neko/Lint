@@ -1,5 +1,5 @@
 import { randomInt } from "node:crypto";
-import { getDb } from "./db";
+import { exec, query, queryOne } from "./db";
 
 /** One free crank for every this many leftovers credited to you. Cranks are never sold. */
 export const CRANK_EVERY = 5;
@@ -38,21 +38,24 @@ function tierFor(roll: number) {
 
 /** The address's own credited leftovers, oldest first. Offerings to the student pool don't count. */
 function ownCredits(address: string) {
-  return getDb()
-    .prepare(
-      `SELECT value_usd, credit_usd FROM deposits
-       WHERE from_address = ? AND beneficiary = ? AND status = 'credited'
-       ORDER BY id`,
-    )
-    .all(address, address) as { value_usd: number; credit_usd: number }[];
+  return query<{ value_usd: number; credit_usd: number }>(
+    `SELECT value_usd, credit_usd FROM deposits
+     WHERE from_address = ? AND beneficiary = ? AND status = 'credited'
+     ORDER BY id`,
+    [address, address],
+  );
 }
 
-export function crankStatus(rawAddress: string) {
+export async function crankStatus(rawAddress: string) {
   const address = rawAddress.toLowerCase();
-  const credited = ownCredits(address).length;
-  const turned = getDb()
-    .prepare("SELECT number, roll, tier, share, cut_usd, bonus_usd, created_at FROM cranks WHERE address = ? ORDER BY number DESC")
-    .all(address) as unknown as CrankRow[];
+  const [credits, turned] = await Promise.all([
+    ownCredits(address),
+    query<CrankRow>(
+      "SELECT number, roll, tier, share, cut_usd, bonus_usd, created_at FROM cranks WHERE address = ? ORDER BY number DESC",
+      [address],
+    ),
+  ]);
+  const credited = credits.length;
   const earned = Math.floor(credited / CRANK_EVERY);
   return {
     available: Math.max(0, earned - turned.length),
@@ -63,11 +66,10 @@ export function crankStatus(rawAddress: string) {
 }
 
 /** Turns the address's next earned crank. The bonus is booked as the agent's own expense. */
-export function turnCrank(rawAddress: string): CrankRow {
+export async function turnCrank(rawAddress: string): Promise<CrankRow> {
   const address = rawAddress.toLowerCase();
-  const credits = ownCredits(address);
-  const db = getDb();
-  const { n } = db.prepare("SELECT COUNT(*) AS n FROM cranks WHERE address = ?").get(address) as { n: number };
+  const credits = await ownCredits(address);
+  const n = (await queryOne<{ n: number }>("SELECT COUNT(*) AS n FROM cranks WHERE address = ?", [address]))?.n ?? 0;
   if (n >= Math.floor(credits.length / CRANK_EVERY)) {
     throw new CrankError(`No free crank yet. One comes with every ${CRANK_EVERY} leftovers Lint credits to you.`);
   }
@@ -78,21 +80,14 @@ export function turnCrank(rawAddress: string): CrankRow {
   const roll = randomInt(100);
   const t = tierFor(roll);
   const bonus = cut * t.share;
-  try {
-    db.prepare("INSERT INTO cranks (address, number, roll, tier, share, cut_usd, bonus_usd) VALUES (?, ?, ?, ?, ?, ?, ?)").run(
-      address,
-      n,
-      roll,
-      t.tier,
-      t.share,
-      cut,
-      bonus,
-    );
-  } catch {
-    throw new CrankError("That crank was just turned. Try again.");
-  }
-  return db.prepare("SELECT number, roll, tier, share, cut_usd, bonus_usd, created_at FROM cranks WHERE address = ? AND number = ?").get(
-    address,
-    n,
-  ) as unknown as CrankRow;
+  // UNIQUE (address, number) means two turns of the same crank at once can't both pay out.
+  const inserted = await exec(
+    "INSERT OR IGNORE INTO cranks (address, number, roll, tier, share, cut_usd, bonus_usd) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    [address, n, roll, t.tier, t.share, cut, bonus],
+  );
+  if (inserted.rowsAffected === 0) throw new CrankError("That crank was just turned. Try again.");
+  return (await queryOne<CrankRow>(
+    "SELECT number, roll, tier, share, cut_usd, bonus_usd, created_at FROM cranks WHERE address = ? AND number = ?",
+    [address, n],
+  ))!;
 }

@@ -56,7 +56,7 @@ async function openStream(ai: Groq, params: ChatCompletionCreateParamsStreaming)
  * the official SDK, and every response is metered from the usage Groq reports, at list price.
  */
 export async function POST(request: NextRequest) {
-  const account = authenticate(request.headers);
+  const account = await authenticate(request.headers);
   if (!account) return apiError(401, "invalid_api_key", "Unknown or revoked Lint key.");
 
   const ai = groq();
@@ -79,7 +79,7 @@ export async function POST(request: NextRequest) {
     return apiError(400, "invalid_request_error", "Only function tools are supported. Built-in tools are billed per use, which Lint can't meter yet.");
   }
 
-  const { balanceUsd } = balanceOf(account.address);
+  const { balanceUsd } = await balanceOf(account.address);
   if (balanceUsd <= 0) {
     return outOfCredit(request, account.address, balanceUsd, "Your Lint balance is empty. Feed it more leftovers.");
   }
@@ -103,8 +103,15 @@ export async function POST(request: NextRequest) {
         ...(params as unknown as ChatCompletionCreateParamsNonStreaming),
         stream: false,
       });
-      const cost = completion.usage ? recordUsage(account.address, account.id, model, completion.usage) : 0;
-      if (!completion.usage) console.error("Groq returned no usage for", completion.id);
+      const usage = completion.usage;
+      if (!usage) console.error("Groq returned no usage for", completion.id);
+      // Groq has already answered; a failure to write the bill is logged rather than thrown away.
+      const cost = usage
+        ? await recordUsage(account.address, account.id, model, usage).catch((err) => {
+            console.error("could not bill", completion.id, err);
+            return 0;
+          })
+        : 0;
       return Response.json(completion, { headers: { "x-lint-cost-usd": cost.toFixed(6) } });
     } catch (err) {
       return upstreamError(err);
@@ -124,17 +131,19 @@ export async function POST(request: NextRequest) {
   const out = new ReadableStream<Uint8Array>({
     async start(controller) {
       let billed = false;
-      const bill = (chunk: ChatCompletionChunk) => {
+      const bill = async (chunk: ChatCompletionChunk) => {
         // Groq reports a streamed completion's usage on its last chunk.
         const usage = chunk.x_groq?.usage ?? (chunk as { usage?: CompletionUsage | null }).usage;
         if (usage && !billed) {
-          recordUsage(account.address, account.id, model, usage);
           billed = true;
+          await recordUsage(account.address, account.id, model, usage).catch((err) =>
+            console.error("could not bill a streamed response", err),
+          );
         }
       };
       try {
         for (let next = first; !next.done; next = await chunks.next()) {
-          bill(next.value);
+          await bill(next.value);
           controller.enqueue(sse(next.value));
         }
         if (!billed) console.error("Groq stream ended without usage; this response was not billed");

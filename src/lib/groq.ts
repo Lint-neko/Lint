@@ -33,7 +33,7 @@ export function upstreamError(err: unknown) {
 }
 
 /** Reads a Lint key from `Authorization: Bearer` (what OpenAI clients send) or `x-api-key`. */
-export function authenticate(headers: Headers): { id: number; address: string } | null {
+export function authenticate(headers: Headers): Promise<{ id: number; address: string } | null> {
   const raw = headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? headers.get("x-api-key") ?? "";
   return lookupKey(raw.trim());
 }

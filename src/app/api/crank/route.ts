@@ -12,7 +12,7 @@ const odds = { every: CRANK_EVERY, tiers: CRANK_TIERS };
 export async function GET(request: NextRequest) {
   const address = request.nextUrl.searchParams.get("address")?.trim() ?? "";
   if (!isAddress(address)) return NextResponse.json({ error: "Enter a wallet address (0x…)." }, { status: 400 });
-  return NextResponse.json({ ...crankStatus(address), odds });
+  return NextResponse.json({ ...(await crankStatus(address)), odds });
 }
 
 /**
@@ -29,14 +29,14 @@ export async function POST(request: NextRequest) {
   const address = typeof body.address === "string" ? body.address.trim() : "";
   if (!isAddress(address)) return NextResponse.json({ error: "Send JSON with an address." }, { status: 400 });
   try {
-    const crank = turnCrank(address);
-    const balance = balanceOf(address);
+    const crank = await turnCrank(address);
+    const [balance, status] = await Promise.all([balanceOf(address), crankStatus(address)]);
     const perPrompt = usdPerPrompt(activeModel());
     return NextResponse.json({
       crank,
       bonusPrompts: Math.floor(crank.bonus_usd / perPrompt),
       account: { address: address.toLowerCase(), ...balance, prompts: Math.floor(balance.balanceUsd / perPrompt) },
-      status: crankStatus(address),
+      status,
     });
   } catch (err) {
     if (err instanceof CrankError) return NextResponse.json({ error: err.message }, { status: 409 });
