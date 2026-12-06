@@ -68,6 +68,22 @@ const MENU = [
 
 const REVEAL_MS = 110;
 
+/** The belt's tabs, so a busy wallet doesn't turn into one long scroll. */
+type Tab = "accept" | "other" | "in_use";
+const TABS: { key: Tab; jp: string; en: string }[] = [
+  { key: "accept", jp: "受理", en: "Accepted" },
+  { key: "other", jp: "その他", en: "Refused" },
+  { key: "in_use", jp: "使用中", en: "In use" },
+];
+/** How many belt items a phone shows before "Show all". */
+const PHONE_LIMIT = 8;
+
+const TAB_EMPTY: Record<Tab, string> = {
+  accept: "Nothing here Lint will take.",
+  other: "Nothing was refused.",
+  in_use: "No balances look like money in use.",
+};
+
 function depositLine(d: DepositRow): string {
   const amount = Number(Number(formatUnits(BigInt(d.amount_raw), d.decimals)).toPrecision(6));
   return d.status === "credited"
@@ -183,6 +199,7 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<ScanResult | null>(null);
   const [shown, setShown] = useState(0);
+  const [tab, setTab] = useState<Tab>("accept");
   const [walletAvailable, setWalletAvailable] = useState(false);
   const [feeding, setFeeding] = useState(false);
   const [log, setLog] = useState<string[]>([]);
@@ -190,6 +207,8 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
   const [offering, setOffering] = useState(false);
   const [fortunes, setFortunes] = useState<string[]>([]);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+  const displayRef = useRef<HTMLDivElement>(null);
+  const [showAll, setShowAll] = useState(false);
 
   useEffect(() => setWalletAvailable(hasInjectedWallet()), []);
   useEffect(() => () => {
@@ -199,6 +218,11 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
   const leftovers = result?.items.filter((i) => i.verdict !== "in_use") ?? [];
   const inUse = result?.items.filter((i) => i.verdict === "in_use") ?? [];
   const revealed = leftovers.slice(0, shown);
+  const tabItems: Record<Tab, ScanItem[]> = {
+    accept: revealed.filter((i) => i.verdict === "accept"),
+    other: revealed.filter((i) => i.verdict !== "accept"),
+    in_use: shown >= leftovers.length ? inUse : [],
+  };
   const offerPrompts = revealed.filter((i) => i.verdict === "accept").reduce((sum, i) => sum + i.prompts, 0);
   const doneRevealing = result !== null && shown >= leftovers.length;
   const displayPrompts = account ? account.prompts : offerPrompts;
@@ -219,6 +243,11 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
       if (!res.ok) throw new Error(body.error ?? "The scan failed.");
       const scan = body as ScanResult;
       setResult(scan);
+      setTab(scan.summary.accepted > 0 ? "accept" : "other");
+      setShowAll(false);
+      // Bring the counter and the belt into view, so results don't land below the fold.
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      displayRef.current?.scrollIntoView({ behavior: calm ? "auto" : "smooth", block: "start" });
       const total = scan.items.filter((i) => i.verdict !== "in_use").length;
       // Show the machine inspecting each leftover in turn; the verdicts are already final.
       timer.current = setInterval(() => {
@@ -309,7 +338,7 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
 
       <div className="machine-body">
         <div className="front">
-          <div className="display" aria-live="polite">
+          <div className="display" aria-live="polite" ref={displayRef}>
             <span className="display-label">
               {account ? <Label jp="残高" en="Prompts in your balance" /> : <Label jp="プロンプト" en="Prompts on offer" />}
             </span>
@@ -389,34 +418,6 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
             </ol>
           )}
 
-          {result && (
-            <div className="belt-wrap">
-              <p className="belt-heading">
-                {result.ensName ?? result.address}
-                {leftovers.length === 0 && " has no leftovers Lint can see."}
-              </p>
-              {leftovers.length > 0 && (
-                <ul className="belt" aria-live="polite">
-                  {revealed.map((item) => (
-                    <BeltItem key={`${item.chain}:${item.token ?? "eth"}`} item={item} />
-                  ))}
-                </ul>
-              )}
-              {inUse.length > 0 && doneRevealing && (
-                <details className="in-use">
-                  <summary>
-                    {inUse.length} balance{inUse.length === 1 ? "" : "s"} left alone: money in use
-                  </summary>
-                  <ul className="belt">
-                    {inUse.map((item) => (
-                      <BeltItem key={`${item.chain}:${item.token ?? "eth"}`} item={item} />
-                    ))}
-                  </ul>
-                </details>
-              )}
-            </div>
-          )}
-
           {result && doneRevealing && result.summary.accepted > 0 && (
             <div className="feed">
               {!result.depositAddress ? (
@@ -431,6 +432,55 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
                   claim each transfer below.
                 </p>
               )}
+            </div>
+          )}
+
+          {log.length > 0 && (
+            <ol className="receipt" aria-live="polite">
+              {log.map((line, i) => (
+                <li key={i}>{line}</li>
+              ))}
+            </ol>
+          )}
+
+          {result && (
+            <div className="belt-wrap">
+              <div className="belt-head">
+                <p className="belt-heading">{result.ensName ?? result.address}</p>
+                <div className="belt-tabs" role="tablist" aria-label="What the scan found">
+                  {TABS.map((t) => (
+                    <button
+                      key={t.key}
+                      role="tab"
+                      aria-selected={tab === t.key}
+                      className={`belt-tab${tab === t.key ? " active" : ""}`}
+                      onClick={() => {
+                        setTab(t.key);
+                        setShowAll(false);
+                      }}
+                    >
+                      <span lang="ja">{t.jp}</span> {t.en} <span className="tab-count">{tabItems[t.key].length}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className={`belt-window${showAll ? " show-all" : ""}`} role="tabpanel">
+                {tabItems[tab].length === 0 ? (
+                  <p className="muted belt-empty">{doneRevealing ? TAB_EMPTY[tab] : "Inspecting…"}</p>
+                ) : (
+                  <ul className="belt" aria-live="polite">
+                    {tabItems[tab].map((item) => (
+                      <BeltItem key={`${item.chain}:${item.token ?? "eth"}`} item={item} />
+                    ))}
+                  </ul>
+                )}
+                {/* Phones show the first few items; the window scrolls on its own on wider screens. */}
+                {!showAll && tabItems[tab].length > PHONE_LIMIT && (
+                  <button className="show-all-button" onClick={() => setShowAll(true)}>
+                    Show all {tabItems[tab].length}
+                  </button>
+                )}
+              </div>
             </div>
           )}
 
@@ -464,14 +514,6 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
           {fortunes.map((f, i) => (
             <Omikuji key={i} text={f} />
           ))}
-
-          {log.length > 0 && (
-            <ol className="receipt" aria-live="polite">
-              {log.map((line, i) => (
-                <li key={i}>{line}</li>
-              ))}
-            </ol>
-          )}
 
           {result?.depositAddress && doneRevealing && (
             <details className="manual">
