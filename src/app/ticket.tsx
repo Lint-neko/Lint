@@ -36,9 +36,19 @@ export function TicketTray({ walletAvailable, balanceUsd }: { walletAvailable: b
       </p>
       {issued ? (
         <div className="ticket">
-          <p className="ticket-head">
-            LINT <span lang="ja">食券</span> · API KEY
-          </p>
+          <div className="ticket-head">
+            <span className="ticket-kanji" lang="ja">
+              食券
+            </span>
+            <span>
+              LINT · API KEY
+              <br />
+              <span className="ticket-model">GPT-OSS on Groq</span>
+            </span>
+            <span className="ticket-seal" lang="ja" aria-label="Issued">
+              発行
+            </span>
+          </div>
           <code className="ticket-key">{issued}</code>
           <p className="ticket-note">Copy it now. Lint keeps only a hash and can&apos;t show it again.</p>
           <p className="ticket-note">

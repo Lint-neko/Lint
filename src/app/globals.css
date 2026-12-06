@@ -1122,3 +1122,541 @@ button:disabled {
     display: none;
   }
 }
+
+/* ───────── Materials: washi paper, wood, indigo and gold ───────── */
+
+:root {
+  --washi: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.75' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .42 0 0 0 0 .35 0 0 0 0 .27 0 0 0 .09 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --indigo: #24395d;
+  --indigo-ink: #f6f1e5;
+  --gold: #c9a227;
+  --gold-hi: #f4d97a;
+  --gold-lo: #8f6f12;
+  --wood:
+    linear-gradient(180deg, rgb(255 255 255 / 9%), transparent 35%, rgb(0 0 0 / 20%)),
+    repeating-linear-gradient(98deg, #67412a 0 3px, #75502f 3px 11px, #6b4529 11px 13px, #815838 13px 24px);
+  --wood-ink: #f5e9d3;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --indigo: #1c2d4a;
+    --wood:
+      linear-gradient(180deg, rgb(255 255 255 / 6%), transparent 35%, rgb(0 0 0 / 28%)),
+      repeating-linear-gradient(98deg, #4a2f1e 0 3px, #563823 3px 11px, #4d311f 11px 13px, #5f402a 13px 24px);
+  }
+}
+
+.machine-body,
+.books,
+.slot,
+.menu,
+.tray,
+.capsule-panel,
+.how li,
+.belt-item,
+.receipt {
+  background-image: var(--washi);
+}
+
+/* ───────── The sign: gold rule, Sensō-ji-style plaque, noren ───────── */
+
+.marquee {
+  border-bottom: 0;
+  box-shadow:
+    inset 0 -5px 0 var(--gold),
+    inset 0 -7px 0 var(--gold-lo);
+}
+
+.shop-badge {
+  position: absolute;
+  right: 176px;
+  top: 50%;
+  width: 76px;
+  height: 76px;
+  margin-top: -38px;
+  display: grid;
+  place-items: center;
+  transform: rotate(45deg);
+  background: linear-gradient(135deg, var(--gold-hi), var(--gold) 55%, var(--gold-lo));
+  border: 2px solid var(--gold-lo);
+  outline: 2px solid var(--gold-hi);
+  outline-offset: -7px;
+  box-shadow: 0 4px 10px rgb(0 0 0 / 30%);
+}
+
+.shop-badge span {
+  transform: rotate(-45deg);
+  font-family: var(--brush);
+  font-size: 0.95rem;
+  line-height: 1.2;
+  text-align: center;
+  color: #2b2116;
+}
+
+.noren {
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  padding: 0 24%;
+  position: relative;
+  z-index: 1;
+}
+
+.noren-panel {
+  flex: 1;
+  max-width: 128px;
+  height: 48px;
+  display: grid;
+  place-items: center;
+  font-family: var(--brush);
+  font-size: 1.6rem;
+  color: var(--indigo-ink);
+  background-color: var(--indigo);
+  background-image: var(--washi);
+  border-radius: 0 0 6px 6px;
+  box-shadow: 0 4px 8px rgb(0 0 0 / 22%);
+  transform-origin: top center;
+  animation: noren-sway 6s ease-in-out infinite;
+}
+
+.noren-panel:nth-child(2) {
+  animation-delay: -2s;
+}
+
+.noren-panel:nth-child(3) {
+  animation-delay: -4s;
+}
+
+@keyframes noren-sway {
+  0%,
+  100% {
+    transform: skewX(0deg);
+  }
+  50% {
+    transform: skewX(-2.5deg);
+  }
+}
+
+@media (max-width: 640px) {
+  .shop-badge {
+    display: none;
+  }
+  .noren {
+    padding: 0 12%;
+  }
+}
+
+/* ───────── Display: vertical proverb and the "inspected" seal ───────── */
+
+.display {
+  position: relative;
+  padding-right: 70px;
+}
+
+.display-vertical {
+  position: absolute;
+  right: 20px;
+  top: 12px;
+  writing-mode: vertical-rl;
+  white-space: nowrap;
+  font-family: var(--brush);
+  font-size: 0.82rem;
+  letter-spacing: 0.08em;
+  color: var(--led-text);
+  opacity: 0.85;
+}
+
+.inspected-seal {
+  position: absolute;
+  right: 60px;
+  bottom: 14px;
+  width: 58px;
+  height: 58px;
+  display: grid;
+  place-items: center;
+  font-family: var(--brush);
+  font-size: 0.9rem;
+  color: #ff5a46;
+  border: 2.5px solid currentColor;
+  border-radius: 50%;
+  background: rgb(255 90 70 / 10%);
+  transform: rotate(-12deg);
+  animation: stamp-in 320ms cubic-bezier(0.3, 1.5, 0.6, 1);
+}
+
+@keyframes stamp-in {
+  from {
+    transform: scale(1.8) rotate(-12deg);
+    opacity: 0;
+  }
+  to {
+    transform: rotate(-12deg);
+    opacity: 1;
+  }
+}
+
+/* ───────── Steps with formal kanji numerals ───────── */
+
+.how li {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: 10px;
+  align-content: start;
+}
+
+.how-num {
+  grid-row: span 2;
+  font-family: var(--brush);
+  font-size: 2.3rem;
+  line-height: 1;
+  color: var(--jp-ink);
+}
+
+.how strong [lang="ja"] {
+  font-family: var(--brush);
+  color: var(--jp-ink);
+  margin-right: 4px;
+}
+
+/* ───────── The menu as wooden plaques (Ichiran's wall) ───────── */
+
+.menu li {
+  background: var(--wood);
+  border: 1px solid #3c2615;
+  color: var(--wood-ink);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    0 2px 0 rgb(0 0 0 / 28%);
+}
+
+.menu li.lit {
+  color: var(--wood-ink);
+}
+
+.menu li:not(.lit) {
+  filter: saturate(0.6) brightness(0.9);
+  color: #d9cbb2;
+}
+
+.menu li.lit {
+  border-color: var(--gold);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 14%),
+    0 0 0 1px var(--gold-lo),
+    0 2px 10px rgb(242 196 80 / 35%);
+}
+
+.menu li .menu-jp {
+  color: #ffd3a0;
+  opacity: 1;
+}
+
+.menu-cost {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.menu .lamp {
+  background: #3a2a1c;
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 50%);
+}
+
+/* ───────── Offering box in dark wood with a gold plate ───────── */
+
+.offering {
+  background: var(--wood);
+  border: 2px solid var(--gold);
+  color: var(--wood-ink);
+}
+
+.offering .panel-title,
+.offering .muted {
+  color: #e9d9bd;
+}
+
+.offering .jp {
+  color: #ffd3a0;
+}
+
+.saisen {
+  margin-left: auto;
+  width: 72px;
+  height: 42px;
+  display: grid;
+  place-items: center;
+  border: 2px solid #2b1a0e;
+  border-radius: 4px;
+  background: repeating-linear-gradient(180deg, #2b1a0e 0 4px, #4a2e1b 4px 9px);
+}
+
+.saisen span {
+  font-family: var(--brush);
+  font-size: 1.1rem;
+  color: var(--gold-hi);
+  padding: 0 6px;
+  background: #2b1a0e;
+}
+
+/* ───────── The ticket as a perforated meal ticket ───────── */
+
+.ticket {
+  position: relative;
+  border: 1px solid var(--body-edge);
+  border-radius: 8px;
+  background-image: var(--washi);
+}
+
+.ticket::before,
+.ticket::after {
+  content: "";
+  position: absolute;
+  top: 56px;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--panel);
+  border: 1px solid var(--body-edge);
+}
+
+.ticket::before {
+  left: -8px;
+}
+
+.ticket::after {
+  right: -8px;
+}
+
+.ticket-head {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  gap: 10px;
+  align-items: center;
+  padding-bottom: 10px;
+  border-bottom: 2px dashed var(--body-edge);
+}
+
+.ticket-kanji {
+  font-family: var(--brush);
+  font-size: 2rem;
+  letter-spacing: 0.05em;
+  color: var(--jp-ink);
+}
+
+.ticket-model {
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.ticket-seal {
+  width: 46px;
+  height: 46px;
+  display: grid;
+  place-items: center;
+  font-family: var(--brush);
+  font-size: 0.9rem;
+  color: var(--marquee);
+  border: 2px solid currentColor;
+  border-radius: 50%;
+  transform: rotate(-10deg);
+}
+
+/* ───────── The omikuji slip ───────── */
+
+.omikuji {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 14px;
+  padding: 0;
+  border: 1px solid var(--body-edge);
+  border-radius: 4px;
+  background-color: var(--paper);
+  background-image: var(--washi);
+  white-space: normal;
+  overflow: hidden;
+}
+
+.omikuji-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 8px;
+  background: var(--marquee);
+  color: var(--marquee-ink);
+}
+
+.omikuji-title {
+  writing-mode: vertical-rl;
+  font-family: var(--brush);
+  font-size: 0.95rem;
+  letter-spacing: 0.25em;
+}
+
+.omikuji-luck {
+  writing-mode: vertical-rl;
+  font-family: var(--brush);
+  font-size: 2.3rem;
+  line-height: 1.05;
+  padding: 10px 4px;
+  border-radius: 4px;
+  background: var(--marquee-ink);
+  color: var(--marquee);
+}
+
+.omikuji-body {
+  padding: 12px 14px 12px 0;
+}
+
+.omikuji-body figcaption {
+  margin-bottom: 8px;
+}
+
+.omikuji-body p {
+  margin: 0 0 6px;
+}
+
+.small-slip .omikuji-luck {
+  font-size: 1.7rem;
+}
+
+/* ───────── Gacha globe full of capsules ───────── */
+
+.globe {
+  position: absolute;
+  left: 12px;
+  right: 64px;
+  bottom: 6px;
+  height: 56px;
+}
+
+.globe-capsule {
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1.5px solid rgb(0 0 0 / 35%);
+  background: linear-gradient(180deg, var(--c) 0 50%, #fffdf8 50% 100%);
+}
+
+.g0 { --c: #e8584a; left: 0; bottom: 0; }
+.g1 { --c: #4aa3e8; left: 18%; bottom: 2px; }
+.g2 { --c: #f2c230; left: 36%; bottom: 0; }
+.g3 { --c: #5ec27a; left: 54%; bottom: 1px; }
+.g4 { --c: #c47ae8; left: 72%; bottom: 0; }
+.g5 { --c: #f28fb0; left: 9%; bottom: 18px; }
+.g6 { --c: #5ec2c2; left: 27%; bottom: 19px; }
+.g7 { --c: #f2903a; left: 45%; bottom: 18px; }
+.g8 { --c: #7a8ee8; left: 63%; bottom: 19px; }
+
+.spinning .globe-capsule {
+  animation: jiggle 0.22s ease-in-out infinite alternate;
+}
+
+.spinning .globe-capsule:nth-child(even) {
+  animation-delay: 0.11s;
+}
+
+@keyframes jiggle {
+  from {
+    transform: translate(-2px, 0) rotate(-12deg);
+  }
+  to {
+    transform: translate(2px, -4px) rotate(12deg);
+  }
+}
+
+.capsule {
+  z-index: 1;
+}
+
+/* ───────── The agent's books as a daifukuchō ───────── */
+
+.books {
+  display: grid;
+  grid-template-columns: 76px minmax(0, 1fr);
+  gap: 20px;
+}
+
+.books-main {
+  min-width: 0;
+}
+
+.daifukucho {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  align-self: start;
+  padding: 18px 8px 16px 14px;
+  border: 1px solid #b9a67e;
+  border-radius: 3px;
+  background-color: #efe3c8;
+  background-image: var(--washi);
+  box-shadow:
+    inset 7px 0 0 rgb(0 0 0 / 6%),
+    0 3px 8px rgb(0 0 0 / 18%);
+}
+
+/* string binding along the spine */
+.daifukucho::before {
+  content: "";
+  position: absolute;
+  left: 6px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  background: repeating-linear-gradient(180deg, #8a2b20 0 12px, transparent 12px 36px);
+}
+
+.daifukucho-title {
+  writing-mode: vertical-rl;
+  font-family: var(--brush);
+  font-size: 2.2rem;
+  letter-spacing: 0.12em;
+  color: #241c16;
+  padding: 12px 4px;
+  background: #fffaf0;
+  border: 1px solid #c9b48a;
+}
+
+.daifukucho-seal {
+  margin-top: 12px;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  font-family: var(--brush);
+  font-size: 1rem;
+  color: #fffaf0;
+  background: var(--neko-red);
+  border-radius: 4px;
+}
+
+@media (max-width: 640px) {
+  .books {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .daifukucho {
+    flex-direction: row;
+    justify-content: center;
+    gap: 12px;
+  }
+  .daifukucho-title {
+    writing-mode: horizontal-tb;
+    font-size: 1.6rem;
+  }
+  .daifukucho-seal {
+    margin-top: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .noren-panel,
+  .inspected-seal,
+  .spinning .globe-capsule {
+    animation: none;
+  }
+}
