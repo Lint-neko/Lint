@@ -13,6 +13,32 @@ export function Noren() {
   );
 }
 
+/** A nobori: the tall cloth banner that stands outside Japanese shops, with an English note at its foot. */
+function Nobori({ text, en, tone, height }: { text: string; en: string; tone: "red" | "indigo" | "white"; height: number }) {
+  return (
+    <div className={`nobori nobori-${tone}`}>
+      <span className="nobori-pole" />
+      <span className="nobori-cloth" style={{ height }}>
+        <span className="nobori-text" lang="ja">
+          {text}
+        </span>
+      </span>
+      <span className="nobori-en">{en}</span>
+    </div>
+  );
+}
+
+/** The street in front of the shop: three nobori banners on the left of the machine. */
+export function Street() {
+  return (
+    <aside className="street" aria-label="Shop banners">
+      <Nobori text="残り物買取中" en="Buying leftovers" tone="red" height={430} />
+      <Nobori text="AI引換所" en="AI exchange" tone="indigo" height={360} />
+      <Nobori text="無料ガチャ" en="Free gacha" tone="white" height={300} />
+    </aside>
+  );
+}
+
 /** A gold diamond plaque, like the one on Sensō-ji's lantern: "leftovers specialty shop". */
 export function ShopBadge() {
   return (
