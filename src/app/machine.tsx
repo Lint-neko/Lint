@@ -227,9 +227,24 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
   const doneRevealing = result !== null && shown >= leftovers.length;
   const displayPrompts = account ? account.prompts : offerPrompts;
 
-  async function onScan(event: FormEvent) {
+  // The landing page sends people here as /shop?address=…, so start that scan straight away.
+  useEffect(() => {
+    const given = new URLSearchParams(window.location.search).get("address")?.trim();
+    if (!given) return;
+    setInput(given);
+    void runScan(given);
+    // runs once, on arrival
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  function onScan(event: FormEvent) {
     event.preventDefault();
-    if (!input.trim() || scanning) return;
+    void runScan(input);
+  }
+
+  async function runScan(raw: string) {
+    const address = raw.trim();
+    if (!address || scanning) return;
     if (timer.current) clearInterval(timer.current);
     setScanning(true);
     setError(null);
@@ -238,7 +253,7 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
     setLog([]);
     setAccount(null);
     try {
-      const res = await fetch(`/api/scan?address=${encodeURIComponent(input.trim())}`);
+      const res = await fetch(`/api/scan?address=${encodeURIComponent(address)}`);
       const body = await res.json();
       if (!res.ok) throw new Error(body.error ?? "The scan failed.");
       const scan = body as ScanResult;
@@ -320,10 +335,12 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
         </span>
         <div className="marquee-text">
           <h1>
-            LINT{" "}
-            <span lang="ja" className="kana">
-              リント
-            </span>
+            <a href="/" className="home-link" title="About Lint">
+              LINT{" "}
+              <span lang="ja" className="kana">
+                リント
+              </span>
+            </a>
           </h1>
           <p>
             <span lang="ja" className="proverb">
