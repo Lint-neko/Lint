@@ -90,6 +90,11 @@ export function CapsulePanel({
         Capsule machine
       </p>
       <div className={`capsule-window${spinning ? " spinning" : ""}`} aria-hidden="true">
+        <span className="globe">
+          {Array.from({ length: 9 }, (_, i) => (
+            <span key={i} className={`globe-capsule g${i}`} />
+          ))}
+        </span>
         <span className="handle" />
         {prize && <span className={`capsule capsule-${prize.share >= 1 ? "jackpot" : prize.share >= 0.5 ? "great" : "plain"}`} />}
       </div>

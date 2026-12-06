@@ -8,6 +8,7 @@ import type { ScanItem, ScanResult, Verdict } from "@/lib/scan";
 import { claim, connectWallet, feedLeftovers, hasInjectedWallet, offerCrumbs, type AccountView, type FeedEvent } from "./feed";
 import { count, usd } from "./format";
 import { CapsulePanel } from "./capsule";
+import { Noren, Omikuji, ShopBadge } from "./decor";
 import { Neko, type Mood } from "./neko";
 import { TicketTray } from "./ticket";
 
@@ -302,7 +303,9 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
             <span className="proverb-en">There&apos;s luck in leftovers. Leftovers in, AI out.</span>
           </p>
         </div>
+        <ShopBadge />
       </header>
+      <Noren />
 
       <div className="machine-body">
         <div className="front">
@@ -322,6 +325,14 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
                     ? "Reading five chains…"
                     : "Insert a wallet"}
             </span>
+            <span className="display-vertical" lang="ja" aria-hidden="true">
+              残り物には福がある
+            </span>
+            {doneRevealing && (
+              <span className="inspected-seal" lang="ja" aria-label="Inspected">
+                検品済
+              </span>
+            )}
           </div>
 
           <form className="slot" onSubmit={onScan}>
@@ -349,15 +360,30 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
           {!result && !scanning && (
             <ol className="how">
               <li>
-                <strong>1. Scan</strong>
+                <span className="how-num" lang="ja">
+                  壱
+                </span>
+                <strong>
+                  <span lang="ja">読む</span> Scan
+                </strong>
                 Lint reads five chains and checks every leftover against a live Uniswap quote.
               </li>
               <li>
-                <strong>2. Feed</strong>
+                <span className="how-num" lang="ja">
+                  弐
+                </span>
+                <strong>
+                  <span lang="ja">入れる</span> Feed
+                </strong>
                 Send the ones it accepts from your wallet. Each credit is checked on-chain.
               </li>
               <li>
-                <strong>3. Ticket</strong>
+                <span className="how-num" lang="ja">
+                  参
+                </span>
+                <strong>
+                  <span lang="ja">受け取る</span> Ticket
+                </strong>
                 Sign once and get an API key for AI, paid for by what you fed it.
               </li>
             </ol>
@@ -415,6 +441,9 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
                 <p className="panel-title">
                   <Label jp="賽銭箱" en="Offering box" />
                 </p>
+                <span className="saisen" aria-hidden="true">
+                  <span lang="ja">賽銭</span>
+                </span>
               </div>
               <p>
                 {result.summary.offerable} crumb{result.summary.offerable === 1 ? "" : "s"} worth{" "}
@@ -433,12 +462,7 @@ export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => vo
           )}
 
           {fortunes.map((f, i) => (
-            <figure className="omikuji" key={i}>
-              <figcaption>
-                <span lang="ja">おみくじ</span> Your fortune
-              </figcaption>
-              <p>{f}</p>
-            </figure>
+            <Omikuji key={i} text={f} />
           ))}
 
           {log.length > 0 && (
