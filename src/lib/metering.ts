@@ -1,5 +1,5 @@
 import type { CompletionUsage } from "groq-sdk/resources/completions";
-import { getDb } from "./db";
+import { exec } from "./db";
 import { CACHED_INPUT_DISCOUNT, MODELS, type ModelId } from "./policy";
 
 /** What a response cost at Groq's list price, from the usage Groq reported. */
@@ -14,14 +14,12 @@ export function costOf(model: ModelId, usage: CompletionUsage): number {
   return usd / 1_000_000;
 }
 
-export function recordUsage(address: string, keyId: number, model: ModelId, usage: CompletionUsage): number {
+export async function recordUsage(address: string, keyId: number, model: ModelId, usage: CompletionUsage): Promise<number> {
   const cost = costOf(model, usage);
-  getDb()
-    .prepare(
-      `INSERT INTO usage (address, key_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(
+  await exec(
+    `INSERT INTO usage (address, key_id, model, input_tokens, output_tokens, cache_read_tokens, cache_write_tokens, cost_usd)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
       address.toLowerCase(),
       keyId,
       model,
@@ -30,6 +28,7 @@ export function recordUsage(address: string, keyId: number, model: ModelId, usag
       usage.prompt_tokens_details?.cached_tokens ?? 0,
       0,
       cost,
-    );
+    ],
+  );
   return cost;
 }

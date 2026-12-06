@@ -21,7 +21,7 @@ export async function POST(request: NextRequest) {
   try {
     const deposits = await claimDeposit(body.chain, body.txHash.trim());
     const from = deposits[0].from_address;
-    const balance = balanceOf(from);
+    const balance = await balanceOf(from);
     return NextResponse.json({
       deposits,
       account: { address: from, ...balance, prompts: Math.floor(balance.balanceUsd / usdPerPrompt(activeModel())) },

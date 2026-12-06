@@ -13,5 +13,5 @@ export async function POST(request: NextRequest) {
   const token = process.env.LINT_AGENT_TOKEN;
   const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
   if (!token || given !== token) return NextResponse.json({ error: "Not allowed." }, { status: 401 });
-  return NextResponse.json({ ...issueOperatorKey(STUDENT_POOL), pool: balanceOf(STUDENT_POOL) });
+  return NextResponse.json({ ...(await issueOperatorKey(STUDENT_POOL)), pool: await balanceOf(STUDENT_POOL) });
 }

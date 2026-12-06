@@ -6,5 +6,5 @@ export const dynamic = "force-dynamic";
 
 /** Lint's books, public: what the agent earned, what it spent, and every sale it made. */
 export async function GET() {
-  return NextResponse.json(books());
+  return NextResponse.json(await books());
 }

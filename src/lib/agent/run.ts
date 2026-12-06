@@ -1,7 +1,7 @@
 import { erc20Abi, formatEther, formatUnits, getAddress, type Address } from "viem";
 import type { ChainKey } from "../chains";
 import { depositAddress } from "../config";
-import { getDb } from "../db";
+import { batch, exec, query } from "../db";
 import { groq } from "../groq";
 import { costOf } from "../metering";
 import { AGENT } from "../policy";
@@ -51,9 +51,10 @@ interface InventoryItem {
  * reads only those tokens, from the node it sends through. Tokens held for return are never sold.
  */
 async function sellableInventory(chain: ChainKey, lint: Address): Promise<InventoryItem[]> {
-  const rows = getDb()
-    .prepare("SELECT asset, symbol, decimals, status, amount_raw FROM deposits WHERE chain = ? AND asset != 'native'")
-    .all(chain) as { asset: string; symbol: string; decimals: number; status: string; amount_raw: string }[];
+  const rows = await query<{ asset: string; symbol: string; decimals: number; status: string; amount_raw: string }>(
+    "SELECT asset, symbol, decimals, status, amount_raw FROM deposits WHERE chain = ? AND asset != 'native'",
+    [chain],
+  );
 
   const byToken = new Map<Address, { symbol: string; decimals: number; heldRaw: bigint }>();
   for (const r of rows) {
@@ -199,37 +200,50 @@ export async function runAgent(chain: ChainKey, opts: { dryRun: boolean }): Prom
       summary = "Nothing is ready to sell yet; every pile is waiting to grow or for a better market.";
     }
 
-    const db = getDb();
-    const runId = Number(
-      db
-        .prepare("INSERT INTO agent_runs (chain, dry_run, decisions, summary) VALUES (?, ?, ?, ?)")
-        .run(chain, opts.dryRun ? 1 : 0, JSON.stringify(decisions), summary).lastInsertRowid,
-    );
+    const runInsert = await exec("INSERT INTO agent_runs (chain, dry_run, decisions, summary) VALUES (?, ?, ?, ?)", [
+      chain,
+      opts.dryRun ? 1 : 0,
+      JSON.stringify(decisions),
+      summary,
+    ]);
+    const runId = Number(runInsert.lastInsertRowid);
     if (inferenceUsd > 0) {
-      db.prepare("INSERT INTO agent_costs (run_id, kind, usd, note) VALUES (?, 'inference', ?, ?)").run(
+      await exec("INSERT INTO agent_costs (run_id, kind, usd, note) VALUES (?, 'inference', ?, ?)", [
         runId,
         inferenceUsd,
         `Thinking about ${decisions.length} token(s) on ${chain}`,
-      );
+      ]);
     }
 
     if (!opts.dryRun) {
       for (const d of decisions.filter((x) => x.action === "sell")) {
         const holding = tokens.find((h) => h.token === d.token)!;
+        let sale: Awaited<ReturnType<typeof sellForUsdc>>;
         try {
-          const sale = await sellForUsdc(chain, d.token, holding.raw);
-          const gasUsd = Number(formatEther(sale.gasWei)) * ethUsd;
-          db.prepare(
-            `INSERT INTO sales (run_id, chain, token, symbol, amount_raw, usdc_out, gas_usd, tx_hash, approval_tx_hash, route)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-          ).run(runId, chain, d.token.toLowerCase(), d.symbol, sale.amountRaw.toString(), sale.usdcOut, gasUsd, sale.txHash, sale.approvalTxHash, sale.route);
-          db.prepare("INSERT INTO agent_costs (run_id, kind, usd, note) VALUES (?, 'gas', ?, ?)").run(runId, gasUsd, `Selling ${d.symbol}`);
-          d.sale = { txHash: sale.txHash, usdcOut: sale.usdcOut, gasUsd };
+          sale = await sellForUsdc(chain, d.token, holding.raw);
         } catch (err) {
           d.error = err instanceof Error ? err.message : String(err);
+          continue;
+        }
+        // The swap is on chain now; note it before writing the books, so a database error
+        // can't make a sale that happened look like one that failed.
+        const gasUsd = Number(formatEther(sale.gasWei)) * ethUsd;
+        d.sale = { txHash: sale.txHash, usdcOut: sale.usdcOut, gasUsd };
+        try {
+          await batch([
+            {
+              sql: `INSERT INTO sales (run_id, chain, token, symbol, amount_raw, usdc_out, gas_usd, tx_hash, approval_tx_hash, route)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+              args: [runId, chain, d.token.toLowerCase(), d.symbol, sale.amountRaw.toString(), sale.usdcOut, gasUsd, sale.txHash, sale.approvalTxHash, sale.route],
+            },
+            { sql: "INSERT INTO agent_costs (run_id, kind, usd, note) VALUES (?, 'gas', ?, ?)", args: [runId, gasUsd, `Selling ${d.symbol}`] },
+          ]);
+        } catch (err) {
+          console.error(`sale ${sale.txHash} happened but could not be written to the books`, err);
+          d.error = `Sold (${sale.txHash}), but the books could not record it: ${err instanceof Error ? err.message : String(err)}`;
         }
       }
-      db.prepare("UPDATE agent_runs SET decisions = ? WHERE id = ?").run(JSON.stringify(decisions), runId);
+      await exec("UPDATE agent_runs SET decisions = ? WHERE id = ?", [JSON.stringify(decisions), runId]);
     }
 
     return { runId, chain, dryRun: opts.dryRun, decisions, summary, inferenceUsd };

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { getAddress, isAddress, type Address, type Hex } from "viem";
 import { CHAINS, getClient } from "./chains";
 import { challengeText } from "./challenge";
-import { getDb } from "./db";
+import { exec, queryOne } from "./db";
 
 const KEY_PREFIX = "lint_";
 const CHALLENGE_MAX_AGE_MS = 10 * 60 * 1000;
@@ -39,19 +39,16 @@ export async function issueKey(rawAddress: string, issuedAt: string, signature: 
     throw new KeyError("The signature does not match that address.");
   }
 
-  const db = getDb();
   const challengeHash = sha256(`${message}\n${signature}`);
-  const used = db.prepare("SELECT 1 FROM api_keys WHERE challenge_hash = ?").get(challengeHash);
-  if (used) throw new KeyError("That signature was already used. Sign again for a new key.");
-
   const key = KEY_PREFIX + randomBytes(24).toString("base64url");
   const hint = key.slice(-4);
-  db.prepare("INSERT INTO api_keys (address, key_hash, key_hint, challenge_hash) VALUES (?, ?, ?, ?)").run(
-    address.toLowerCase(),
-    sha256(key),
-    hint,
-    challengeHash,
+  // challenge_hash is UNIQUE, so the insert itself refuses a signature used before, even when
+  // two requests with the same signature arrive at once.
+  const inserted = await exec(
+    "INSERT OR IGNORE INTO api_keys (address, key_hash, key_hint, challenge_hash) VALUES (?, ?, ?, ?)",
+    [address.toLowerCase(), sha256(key), hint, challengeHash],
   );
+  if (inserted.rowsAffected === 0) throw new KeyError("That signature was already used. Sign again for a new key.");
   return { key, hint };
 }
 
@@ -59,18 +56,19 @@ export async function issueKey(rawAddress: string, issuedAt: string, signature: 
  * Issues a key for an account that has no wallet to sign with, such as the student pool. Only the
  * operator can call this (see the pool key route).
  */
-export function issueOperatorKey(account: string): { key: string; hint: string } {
+export async function issueOperatorKey(account: string): Promise<{ key: string; hint: string }> {
   const key = KEY_PREFIX + randomBytes(24).toString("base64url");
   const hint = key.slice(-4);
-  getDb().prepare("INSERT INTO api_keys (address, key_hash, key_hint) VALUES (?, ?, ?)").run(account.toLowerCase(), sha256(key), hint);
+  await exec("INSERT INTO api_keys (address, key_hash, key_hint) VALUES (?, ?, ?)", [account.toLowerCase(), sha256(key), hint]);
   return { key, hint };
 }
 
 /** Finds the account behind a key, or null if the key is unknown or revoked. */
-export function lookupKey(key: string): { id: number; address: string } | null {
+export async function lookupKey(key: string): Promise<{ id: number; address: string } | null> {
   if (!key.startsWith(KEY_PREFIX)) return null;
-  const row = getDb()
-    .prepare("SELECT id, address FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL")
-    .get(sha256(key)) as { id: number; address: string } | undefined;
+  const row = await queryOne<{ id: number; address: string }>(
+    "SELECT id, address FROM api_keys WHERE key_hash = ? AND revoked_at IS NULL",
+    [sha256(key)],
+  );
   return row ?? null;
 }

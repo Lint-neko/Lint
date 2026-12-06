@@ -1,4 +1,4 @@
-import { getDb } from "./db";
+import { exec, queryOne, query } from "./db";
 import type { ChainKey } from "./chains";
 
 export interface DepositRow {
@@ -29,40 +29,40 @@ export type NewDeposit = Omit<DepositRow, "id" | "created_at" | "beneficiary"> &
  * Records a deposit once. A second claim of the same transfer returns the existing row.
  * The credit goes to `beneficiary`: the sender, unless the deposit is an offering to the student pool.
  */
-export function recordDeposit(d: NewDeposit): DepositRow {
-  const db = getDb();
-  db.prepare(
+export async function recordDeposit(d: NewDeposit): Promise<DepositRow> {
+  await exec(
     `INSERT OR IGNORE INTO deposits
        (chain, tx_hash, log_index, from_address, asset, symbol, decimals, amount_raw,
         price_usd, value_usd, cut, credit_usd, status, note, block_number, beneficiary)
      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-  ).run(
+    [
+      d.chain,
+      d.tx_hash.toLowerCase(),
+      d.log_index,
+      d.from_address.toLowerCase(),
+      d.asset.toLowerCase(),
+      d.symbol,
+      d.decimals,
+      d.amount_raw,
+      d.price_usd,
+      d.value_usd,
+      d.cut,
+      d.credit_usd,
+      d.status,
+      d.note,
+      d.block_number,
+      (d.beneficiary ?? d.from_address).toLowerCase(),
+    ],
+  );
+  return (await queryOne<DepositRow>("SELECT * FROM deposits WHERE chain = ? AND tx_hash = ? AND log_index = ?", [
     d.chain,
     d.tx_hash.toLowerCase(),
     d.log_index,
-    d.from_address.toLowerCase(),
-    d.asset.toLowerCase(),
-    d.symbol,
-    d.decimals,
-    d.amount_raw,
-    d.price_usd,
-    d.value_usd,
-    d.cut,
-    d.credit_usd,
-    d.status,
-    d.note,
-    d.block_number,
-    (d.beneficiary ?? d.from_address).toLowerCase(),
-  );
-  return db
-    .prepare("SELECT * FROM deposits WHERE chain = ? AND tx_hash = ? AND log_index = ?")
-    .get(d.chain, d.tx_hash.toLowerCase(), d.log_index) as unknown as DepositRow;
+  ]))!;
 }
 
-export function depositsFor(address: string): DepositRow[] {
-  return getDb()
-    .prepare("SELECT * FROM deposits WHERE from_address = ? ORDER BY id DESC")
-    .all(address.toLowerCase()) as unknown as DepositRow[];
+export function depositsFor(address: string): Promise<DepositRow[]> {
+  return query<DepositRow>("SELECT * FROM deposits WHERE from_address = ? ORDER BY id DESC", [address.toLowerCase()]);
 }
 
 export interface Balance {
@@ -73,13 +73,15 @@ export interface Balance {
 }
 
 /** Credits from deposits plus crank bonuses, minus metered AI usage. */
-export function balanceOf(address: string): Balance {
-  const db = getDb();
+export async function balanceOf(address: string): Promise<Balance> {
   const a = address.toLowerCase();
-  const credit = db
-    .prepare("SELECT COALESCE(SUM(credit_usd), 0) AS v FROM deposits WHERE beneficiary = ? AND status = 'credited'")
-    .get(a) as { v: number };
-  const bonus = db.prepare("SELECT COALESCE(SUM(bonus_usd), 0) AS v FROM cranks WHERE address = ?").get(a) as { v: number };
-  const spent = db.prepare("SELECT COALESCE(SUM(cost_usd), 0) AS v FROM usage WHERE address = ?").get(a) as { v: number };
-  return { creditUsd: credit.v, bonusUsd: bonus.v, spentUsd: spent.v, balanceUsd: credit.v + bonus.v - spent.v };
+  const [credit, bonus, spent] = await Promise.all([
+    queryOne<{ v: number }>("SELECT COALESCE(SUM(credit_usd), 0) AS v FROM deposits WHERE beneficiary = ? AND status = 'credited'", [a]),
+    queryOne<{ v: number }>("SELECT COALESCE(SUM(bonus_usd), 0) AS v FROM cranks WHERE address = ?", [a]),
+    queryOne<{ v: number }>("SELECT COALESCE(SUM(cost_usd), 0) AS v FROM usage WHERE address = ?", [a]),
+  ]);
+  const c = credit?.v ?? 0;
+  const b = bonus?.v ?? 0;
+  const s = spent?.v ?? 0;
+  return { creditUsd: c, bonusUsd: b, spentUsd: s, balanceUsd: c + b - s };
 }
