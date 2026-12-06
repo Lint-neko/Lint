@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { BooksPanel, type Books } from "./books-panel";
+import { Street } from "./decor";
 import { Machine } from "./machine";
 import type { Mood } from "./neko";
 
@@ -11,7 +12,10 @@ export function moodOf(books: Books | null): Mood {
   return books.agent.netUsd >= 0 ? "fed" : "hungry";
 }
 
-/** Holds the agent's books once for the whole page, so the machine's cat and the books agree. */
+/**
+ * The shopfront: banners on the street to the left, the machine in the middle, and the agent's
+ * books on the right, so they stay in view instead of sitting at the bottom of the page.
+ */
 export function Shop() {
   const [books, setBooks] = useState<Books | null>(null);
 
@@ -27,9 +31,12 @@ export function Shop() {
   }, [load]);
 
   return (
-    <>
+    <div className="shop">
+      <Street />
       <Machine mood={moodOf(books)} onActivity={() => load().catch(() => undefined)} />
-      <BooksPanel books={books} mood={moodOf(books)} />
-    </>
+      <div className="ledger-col">
+        <BooksPanel books={books} mood={moodOf(books)} />
+      </div>
+    </div>
   );
 }
