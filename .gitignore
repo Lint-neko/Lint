@@ -17,3 +17,6 @@ pnpm-debug.log*
 .vercel
 .env*
 !.env.example
+
+# demo video work: footage, voice clips, renders
+video/

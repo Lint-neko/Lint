@@ -13,3 +13,6 @@ research/
 *.db
 *.db-wal
 *.db-shm
+
+# demo video work
+video/
