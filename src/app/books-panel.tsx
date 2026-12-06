@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
 import { usd } from "./format";
+import { Neko, type Mood } from "./neko";
 
 interface Decision {
   symbol: string;
@@ -11,7 +11,7 @@ interface Decision {
   error?: string;
 }
 
-interface Books {
+export interface Books {
   leftoversBought: { count: number; valueUsd: number; creditedUsd: number };
   aiServed: { requests: number; costUsd: number };
   sales: { count: number; usdcOut: number; gasUsd: number };
@@ -28,46 +28,39 @@ interface Books {
   recentFortunes: { fortune: string; created_at: string }[];
 }
 
-/** The agent's gauge: fed when its cut covers its own gas and thinking, hungry when it doesn't. */
-function mood(b: Books): { label: string; tone: "fed" | "hungry" | "waiting" } {
-  if (b.leftoversBought.count === 0 && b.recentRuns.length === 0) return { label: "Waiting for its first leftovers", tone: "waiting" };
-  return b.agent.netUsd >= 0 ? { label: "Fed: paying its own way", tone: "fed" } : { label: "Hungry: spending more than it earns", tone: "hungry" };
-}
+const MOOD_TEXT: Record<Mood, { jp: string; en: string }> = {
+  fed: { jp: "満腹", en: "Fed: paying its own way" },
+  hungry: { jp: "腹ペコ", en: "Hungry: spending more than it earns" },
+  waiting: { jp: "お昼寝中", en: "Napping: waiting for its first leftovers" },
+};
 
-export function BooksPanel() {
-  const [books, setBooks] = useState<Books | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      fetch("/api/books")
-        .then((r) => (r.ok ? r.json() : Promise.reject(r.status)))
-        .then((b) => alive && setBooks(b))
-        .catch(() => alive && setError(true));
-    load();
-    const id = setInterval(load, 30_000);
-    return () => {
-      alive = false;
-      clearInterval(id);
-    };
-  }, []);
-
-  if (error && !books) return null;
+export function BooksPanel({ books, mood }: { books: Books | null; mood: Mood }) {
   if (!books) return <section className="books" aria-busy="true" />;
-
-  const m = mood(books);
   const lastRun = books.recentRuns[0];
+  const m = MOOD_TEXT[mood];
 
   return (
     <section className="books" aria-label="The agent's books">
       <div className="books-head">
-        <h2>The agent&apos;s books</h2>
-        <span className={`gauge gauge-${m.tone}`}>{m.label}</span>
+        <Neko mood={mood} size={84} />
+        <div>
+          <h2>
+            <span lang="ja" className="jp">
+              帳簿
+            </span>{" "}
+            The agent&apos;s books
+          </h2>
+          <p className={`gauge gauge-${mood}`}>
+            <span lang="ja" className="jp">
+              {m.jp}
+            </span>{" "}
+            {m.en}
+          </p>
+        </div>
       </div>
       <p className="muted">
-        Lint keeps a small cut of every leftover and pays for its own gas and its own thinking out of it. Everything it
-        earns and spends is here.
+        Lint keeps a small cut of every leftover and pays for its own gas and its own thinking out of it. The lucky cat
+        shows how it is doing. Everything it earns and spends is here.
       </p>
 
       <dl className="ledger">
@@ -118,7 +111,12 @@ export function BooksPanel() {
       </dl>
 
       <div className="pool">
-        <p className="panel-title">Student pool</p>
+        <p className="panel-title">
+          <span lang="ja" className="jp">
+            奨学基金
+          </span>{" "}
+          Student pool
+        </p>
         <p>
           {books.studentPool.offerings === 0
             ? "No offerings yet. Crumbs too small to credit can be given here, and they buy AI for students."
@@ -126,7 +124,9 @@ export function BooksPanel() {
         </p>
         {books.recentFortunes[0] && (
           <figure className="omikuji small-slip">
-            <figcaption>Latest fortune</figcaption>
+            <figcaption>
+              <span lang="ja">おみくじ</span> Latest fortune
+            </figcaption>
             <p>{books.recentFortunes[0].fortune}</p>
           </figure>
         )}
@@ -142,7 +142,10 @@ export function BooksPanel() {
           <ul>
             {lastRun.decisions.map((d) => (
               <li key={d.symbol}>
-                <strong>{d.action === "sell" ? "Sell" : "Hold"} {d.symbol}:</strong> {d.reason}
+                <strong>
+                  {d.action === "sell" ? "Sell" : "Hold"} {d.symbol}:
+                </strong>{" "}
+                {d.reason}
                 {d.sale && ` Sold for ${usd(d.sale.usdcOut)}.`}
                 {d.error && ` Failed: ${d.error}`}
               </li>

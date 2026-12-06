@@ -1,11 +1,11 @@
-import { BooksPanel } from "./books-panel";
-import { Machine } from "./machine";
+import { Petals } from "./petals";
+import { Shop } from "./shop";
 
 export default function Home() {
   return (
     <main className="page">
-      <Machine />
-      <BooksPanel />
+      <Petals />
+      <Shop />
     </main>
   );
 }

@@ -8,17 +8,45 @@ import type { ScanItem, ScanResult, Verdict } from "@/lib/scan";
 import { claim, connectWallet, feedLeftovers, hasInjectedWallet, offerCrumbs, type AccountView, type FeedEvent } from "./feed";
 import { count, usd } from "./format";
 import { CapsulePanel } from "./capsule";
+import { Neko, type Mood } from "./neko";
 import { TicketTray } from "./ticket";
 
-const STAMP: Record<Verdict, string> = {
-  accept: "ACCEPTED",
-  stuck: "STUCK",
-  no_buyer: "NO BUYER",
-  fees_eat_it: "NOT WORTH IT",
-  crumb: "CRUMB",
-  no_price: "NO PRICE",
-  in_use: "IN USE",
+/** Each verdict is a hanko seal: the Japanese word in red ink, with the English beside it. */
+const SEAL: Record<Verdict | "offerable", { jp: string; en: string }> = {
+  accept: { jp: "受理", en: "ACCEPTED" },
+  stuck: { jp: "立往生", en: "STUCK" },
+  no_buyer: { jp: "買い手なし", en: "NO BUYER" },
+  fees_eat_it: { jp: "手数料負け", en: "NOT WORTH IT" },
+  crumb: { jp: "端数", en: "CRUMB" },
+  no_price: { jp: "価格不明", en: "NO PRICE" },
+  in_use: { jp: "使用中", en: "IN USE" },
+  offerable: { jp: "奉納", en: "FOR THE BOX" },
 };
+
+/** A Japanese label with its English meaning, used for each part of the machine. */
+function Label({ jp, en }: { jp: string; en: string }) {
+  return (
+    <>
+      <span lang="ja" className="jp">
+        {jp}
+      </span>{" "}
+      {en}
+    </>
+  );
+}
+
+/** The torii gate over the offering box. */
+function Torii() {
+  return (
+    <svg className="torii" viewBox="0 0 64 48" width="44" height="33" aria-hidden="true">
+      <path d="M2 8 Q 32 2 62 8 L 60 13 Q 32 8 4 13 Z" fill="var(--marquee)" />
+      <rect x="8" y="16" width="48" height="4" fill="var(--marquee)" />
+      <rect x="14" y="10" width="5" height="38" fill="var(--marquee)" />
+      <rect x="45" y="10" width="5" height="38" fill="var(--marquee)" />
+      <rect x="29" y="12" width="6" height="8" fill="var(--marquee)" />
+    </svg>
+  );
+}
 
 const CHAIN_NAME: Record<ChainKey, string> = {
   ethereum: "Ethereum",
@@ -30,11 +58,11 @@ const CHAIN_NAME: Record<ChainKey, string> = {
 
 /** The ramen-ticket menu: what a balance of prompts is good for. Prompt counts are rough. */
 const MENU = [
-  { label: "A quick question", prompts: 1 },
-  { label: "Explain an error", prompts: 3 },
-  { label: "Review a pull request", prompts: 25 },
-  { label: "An evening of coding help", prompts: 300 },
-  { label: "A month of study help", prompts: 3000 },
+  { jp: "質問ひとつ", label: "A quick question", prompts: 1 },
+  { jp: "エラー解説", label: "Explain an error", prompts: 3 },
+  { jp: "コードレビュー", label: "Review a pull request", prompts: 25 },
+  { jp: "夜のコーディング", label: "An evening of coding help", prompts: 300 },
+  { jp: "ひと月の勉強", label: "A month of study help", prompts: 3000 },
 ];
 
 const REVEAL_MS = 110;
@@ -89,8 +117,13 @@ function BeltItem({ item }: { item: ScanItem }) {
       </div>
       <div className="belt-bottom">
         <span className="stamp">
-          {item.offerable ? "FOR THE BOX" : STAMP[item.verdict]}
-          {item.verdict === "accept" ? ` +${count(item.prompts)}` : ""}
+          <span lang="ja" className="seal">
+            {SEAL[item.offerable ? "offerable" : item.verdict].jp}
+          </span>
+          <span className="seal-en">
+            {SEAL[item.offerable ? "offerable" : item.verdict].en}
+            {item.verdict === "accept" ? ` +${count(item.prompts)}` : ""}
+          </span>
         </span>
         <span className="belt-reason">{item.reason}</span>
       </div>
@@ -143,7 +176,7 @@ function ManualClaim({ onClaimed }: { onClaimed: (account: AccountView, lines: s
   );
 }
 
-export function Machine() {
+export function Machine({ mood, onActivity }: { mood: Mood; onActivity: () => void }) {
   const [input, setInput] = useState("");
   const [scanning, setScanning] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -219,6 +252,7 @@ export function Machine() {
       setLog((lines) => [...lines, err instanceof Error ? err.message : String(err)]);
     } finally {
       setOffering(false);
+      onActivity();
     }
   }
 
@@ -241,20 +275,41 @@ export function Machine() {
       setLog((lines) => [...lines, err instanceof Error ? err.message : String(err)]);
     } finally {
       setFeeding(false);
+      onActivity();
     }
   }
 
   return (
     <section className="machine" aria-label="Lint machine">
+      <div className="roof-cat">
+        <Neko mood={mood} size={104} />
+      </div>
       <header className="marquee">
-        <h1>LINT</h1>
-        <p>Leftovers in. AI out.</p>
+        <span className="lantern lantern-left" aria-hidden="true">
+          <span lang="ja">福</span>
+        </span>
+        <div className="marquee-text">
+          <h1>
+            LINT{" "}
+            <span lang="ja" className="kana">
+              リント
+            </span>
+          </h1>
+          <p>
+            <span lang="ja" className="proverb">
+              残り物には福がある
+            </span>{" "}
+            <span className="proverb-en">There&apos;s luck in leftovers. Leftovers in, AI out.</span>
+          </p>
+        </div>
       </header>
 
       <div className="machine-body">
         <div className="front">
           <div className="display" aria-live="polite">
-            <span className="display-label">{account ? "Prompts in your balance" : "Prompts on offer"}</span>
+            <span className="display-label">
+              {account ? <Label jp="残高" en="Prompts in your balance" /> : <Label jp="プロンプト" en="Prompts on offer" />}
+            </span>
             <LedDigits value={displayPrompts} />
             <span className="display-sub">
               {account
@@ -271,7 +326,7 @@ export function Machine() {
 
           <form className="slot" onSubmit={onScan}>
             <label htmlFor="wallet" className="slot-label">
-              Wallet address or ENS name
+              <Label jp="投入口" en="Wallet address or ENS name" />
             </label>
             <div className="slot-row">
               <input
@@ -355,7 +410,12 @@ export function Machine() {
 
           {result && doneRevealing && result.summary.offerable > 0 && result.depositAddress && (
             <div className="offering">
-              <p className="panel-title">Offering box</p>
+              <div className="offering-head">
+                <Torii />
+                <p className="panel-title">
+                  <Label jp="賽銭箱" en="Offering box" />
+                </p>
+              </div>
               <p>
                 {result.summary.offerable} crumb{result.summary.offerable === 1 ? "" : "s"} worth{" "}
                 {usd(result.summary.offerableUsd)} {result.summary.offerable === 1 ? "is" : "are"} too small to credit but
@@ -374,7 +434,9 @@ export function Machine() {
 
           {fortunes.map((f, i) => (
             <figure className="omikuji" key={i}>
-              <figcaption>おみくじ · Your fortune</figcaption>
+              <figcaption>
+                <span lang="ja">おみくじ</span> Your fortune
+              </figcaption>
               <p>{f}</p>
             </figure>
           ))}
@@ -394,6 +456,7 @@ export function Machine() {
                 onClaimed={(view, lines) => {
                   setAccount(view);
                   setLog((current) => [...current, ...lines]);
+                  onActivity();
                 }}
               />
             </details>
@@ -402,14 +465,21 @@ export function Machine() {
 
         <aside className="side">
           <div className="menu">
-            <p className="panel-title">What your prompts buy</p>
+            <p className="panel-title">
+              <Label jp="食券" en="What your prompts buy" />
+            </p>
             <ul>
               {MENU.map((m) => {
                 const lit = displayPrompts >= m.prompts;
                 return (
                   <li key={m.label} className={lit ? "lit" : ""}>
                     <span className="lamp" aria-hidden="true" />
-                    <span className="menu-label">{m.label}</span>
+                    <span className="menu-label">
+                      <span lang="ja" className="menu-jp">
+                        {m.jp}
+                      </span>
+                      {m.label}
+                    </span>
                     <span className="menu-cost">≈{count(m.prompts)}</span>
                   </li>
                 );
@@ -420,7 +490,10 @@ export function Machine() {
           <CapsulePanel
             address={result?.address ?? null}
             refreshKey={account ? account.creditUsd : 0}
-            onAccount={setAccount}
+            onAccount={(view) => {
+              setAccount(view);
+              onActivity();
+            }}
           />
 
           <TicketTray walletAvailable={walletAvailable} balanceUsd={account?.balanceUsd ?? 0} />

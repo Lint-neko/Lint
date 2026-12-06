@@ -83,7 +83,12 @@ export function CapsulePanel({
   const tiers = status?.odds?.tiers;
   return (
     <div className="capsule-panel">
-      <p className="panel-title">Capsule machine</p>
+      <p className="panel-title">
+        <span lang="ja" className="jp">
+          ガチャ
+        </span>{" "}
+        Capsule machine
+      </p>
       <div className={`capsule-window${spinning ? " spinning" : ""}`} aria-hidden="true">
         <span className="handle" />
         {prize && <span className={`capsule capsule-${prize.share >= 1 ? "jackpot" : prize.share >= 0.5 ? "great" : "plain"}`} />}
